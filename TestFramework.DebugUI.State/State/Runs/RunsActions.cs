@@ -18,4 +18,19 @@ public static class RunsActions
     /// </remarks>
     public static readonly StateAction<ImmutableList<RunSummary>> AddRecorded =
         new(nameof(RunsActions), nameof(AddRecorded));
+
+    /// <summary>
+    /// Says where a run's recording is.
+    /// </summary>
+    /// <remarks>
+    /// A run that arrived live has no journal path in the picker: the path is read from the recordings, and those
+    /// were listed before the run began. Without it the run could not be shared or reopened from its recording.
+    /// </remarks>
+    public static readonly StateAction<RunRecording> Recorded =
+        new(nameof(RunsActions), nameof(Recorded));
 }
+
+/// <summary>Where one run's recording is.</summary>
+/// <param name="SessionId">The run.</param>
+/// <param name="JournalPath">Its journal.</param>
+public sealed record RunRecording(string SessionId, string JournalPath);

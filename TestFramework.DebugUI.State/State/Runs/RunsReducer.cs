@@ -21,7 +21,21 @@ public sealed class RunsReducer : Reducer<MainState>
     public RunsReducer()
     {
         Scope(MainSelectors.SelectRuns)
-            .On(RunsActions.AddRecorded, AddRecorded);
+            .On(RunsActions.AddRecorded, AddRecorded)
+            .On(RunsActions.Recorded, Recorded);
+    }
+
+    private static RunsState Recorded(RunsState state, RunRecording recording)
+    {
+        if (recording is null)
+            return state;
+
+        int at = state.All.FindIndex(run => string.Equals(run.SessionId, recording.SessionId, StringComparison.Ordinal));
+
+        if (at < 0 || string.Equals(state.All[at].JournalPath, recording.JournalPath, StringComparison.Ordinal))
+            return state;
+
+        return state with { All = state.All.SetItem(at, state.All[at] with { JournalPath = recording.JournalPath }) };
     }
 
     /// <summary>
@@ -41,10 +55,18 @@ public sealed class RunsReducer : Reducer<MainState>
 
         foreach (RunSummary run in runs)
         {
-            if (merged.Exists(known => string.Equals(known.SessionId, run.SessionId, StringComparison.Ordinal)))
-                continue;
+            int at = merged.FindIndex(known => string.Equals(known.SessionId, run.SessionId, StringComparison.Ordinal));
 
-            merged = merged.Add(run);
+            if (at < 0)
+            {
+                merged = merged.Add(run);
+                continue;
+            }
+
+            // The same run, seen live first. What the recording adds is where it is - which a live run cannot know
+            // and is what sharing it and reopening it need.
+            if (string.IsNullOrWhiteSpace(merged[at].JournalPath) && !string.IsNullOrWhiteSpace(run.JournalPath))
+                merged = merged.SetItem(at, merged[at] with { JournalPath = run.JournalPath });
         }
 
         if (ReferenceEquals(merged, state.All))

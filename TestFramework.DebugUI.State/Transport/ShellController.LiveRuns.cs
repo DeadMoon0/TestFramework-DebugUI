@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using TestFramework.Core.Debugger;
 using TestFramework.DebugUI.State.Shell;
+using TestFramework.DebugUI.State.Runs;
 
 namespace TestFramework.DebugUI.State.Transport;
 
@@ -96,7 +97,7 @@ public sealed partial class ShellController
     }
 
     /// <summary>
-    /// Drops a run's retained events once its journal can answer for them instead.
+    /// Drops a run's retained events once its journal can answer for them instead, and says where it is.
     /// </summary>
     /// <remarks>
     /// The events are kept so an unselected run can still be opened, and selecting a recorded run
@@ -105,10 +106,11 @@ public sealed partial class ShellController
     /// </remarks>
     private void ReleaseHistory(string sessionId)
     {
-        if (runsDirectory is null || !JournalRunEventSource.HasRun(runsDirectory, sessionId))
+        if (runsDirectory is null || JournalRunEventSource.FindJournal(runsDirectory, sessionId) is not { } journal)
             return;
 
         histories.TryRemove(sessionId, out _);
+        store.Dispatch(RunsActions.Recorded, new RunRecording(sessionId, journal));
     }
 
     /// <summary>What one session has sent, kept so its board can be rebuilt when it is selected.</summary>

@@ -140,28 +140,26 @@ public sealed class JournalRunEventSource : IRunEventSource
         return runs.ToImmutable();
     }
 
+    /// <summary>Whether this build has a readable recording of a session.</summary>
+    public static bool HasRun(string runsDirectory, string sessionId) => FindJournal(runsDirectory, sessionId) is not null;
+
     /// <summary>
-    /// Whether one run is recorded under a journal root, and so can be replayed from disk.
+    /// Where a session's recording is, when this build can read one.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// Asked before letting go of what is held in memory for a run: a recording is the same events
-    /// from the same protocol, so once one exists the memory is a duplicate, and without one it is
-    /// the only record there will ever be.
-    /// </para>
-    /// <para>
-    /// The sidecar's name carries the session id, so the answer is usually a directory listing and no
-    /// file read at all; a candidate is confirmed by its content rather than its name. Anything this
-    /// cannot answer reads as "not recorded", which keeps whatever the caller was going to release.
-    /// </para>
+    /// Found by the session's own sidecar, which the run writes when it starts, so a run that finished live has
+    /// its journal found the moment it finishes - not only the next time the recorded runs are listed.
     /// </remarks>
-    public static bool HasRun(string runsDirectory, string sessionId)
+    /// <param name="runsDirectory">Where recorded runs live.</param>
+    /// <param name="sessionId">The session to look for.</param>
+    /// <returns>The journal's path, or null when the session was not recorded.</returns>
+    public static string? FindJournal(string runsDirectory, string sessionId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
         if (!Directory.Exists(runsDirectory))
-            return false;
+            return null;
 
         try
         {
@@ -174,16 +172,16 @@ public sealed class JournalRunEventSource : IRunEventSource
                     && string.Equals(metadata.SessionId, sessionId, StringComparison.Ordinal)
                     && metadata.ProtocolVersion == DebugProtocol.Version)
                 {
-                    return true;
+                    return Path.Combine(runsDirectory, metadata.JournalFileName);
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>

@@ -44,6 +44,18 @@ public class JournalRunEventSourceTests(JournalFixture fixture)
     }
 
     [Fact]
+    public async Task ARunsRecordingIsFoundBySession()
+    {
+        // What lets a run that finished live be shared: its journal is found from its session, not only by listing.
+        await RunTimelineAsync("found");
+
+        AvailableRun run = JournalRunEventSource.ListRuns(RunsDirectory)[0];
+
+        Assert.Equal(run.JournalPath, JournalRunEventSource.FindJournal(RunsDirectory, run.SessionId));
+        Assert.Null(JournalRunEventSource.FindJournal(RunsDirectory, "no-such-session"));
+    }
+
+    [Fact]
     public async Task ACompletedRunIsMarkedFinished()
     {
         await RunTimelineAsync("finished");

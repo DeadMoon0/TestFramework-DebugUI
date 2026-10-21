@@ -481,7 +481,7 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
                 Severity = FeedSeverity.Warning,
                 Source = FeedSource.App,
                 Title = "There is nothing here to share.",
-                Detail = "A run has to have been recorded before it can be sent."
+                Detail = RunSharing.NotRecorded
             });
 
             return;

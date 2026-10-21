@@ -134,16 +134,19 @@ public partial class MainWindow
     {
         RunSummary? run = store.GetValue(RunsSelectors.SelectedRunOf);
 
-        // A live run has nothing on disk yet. Sharing it would send a journal that is still being written.
-        if (run?.JournalPath is not { Length: > 0 } journal)
+        // What is sent is the run's recording. A run still going has an unfinished one, and a run made while
+        // recording was off has none - and the two are said apart, because only one of them is fixed by waiting.
+        if (run is null || run.IsLive || run.JournalPath is not { Length: > 0 } journal)
         {
             Shell.Report(new FeedEntry
             {
                 AtUtc = DateTimeOffset.UtcNow,
                 Severity = FeedSeverity.Warning,
                 Source = FeedSource.App,
-                Title = "This run cannot be shared yet.",
-                Detail = "Only a run that has been recorded can be sent; this one is still being written."
+                Title = run is null ? "Pick a run to share." : "This run cannot be shared.",
+                Detail = run is null ? "Choose the run to send first."
+                    : run.IsLive ? "It is still running; it can be sent once it has finished."
+                    : RunSharing.NotRecorded
             });
 
             return;

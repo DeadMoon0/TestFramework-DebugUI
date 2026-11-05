@@ -64,14 +64,24 @@ public sealed record RunTally
     /// <summary>Gets every step that failed, in run order.</summary>
     public required ImmutableList<StepFailure> Failures { get; init; }
 
+    /// <summary>Gets the judgement the run finished with; null until the finish signal has arrived.</summary>
+    public DebugRunJudgement? Judgement { get; init; }
+
     /// <summary>
-    /// Gets a value indicating whether the run can be trusted.
+    /// Gets what the test made of the run, as far as it is known yet.
     /// </summary>
     /// <remarks>
-    /// Both halves matter, and they are different questions: nothing threw, <em>and</em> everything
-    /// asserted held. A run whose steps all pass while an assertion fails is not a passing run, and
-    /// a run with no assertions at all has proved nothing — which the page says in words rather than
-    /// dressing it up as a pass.
+    /// Taken from the judgement, never from the counts: a run that failed on purpose has failed steps and is a
+    /// passing test. The counts are what explains a verdict, not what decides it.
+    /// </remarks>
+    public RunVerdict Verdict => RunVerdicts.Of(Lifecycle, Judgement);
+
+    /// <summary>
+    /// Gets a value indicating whether nothing in the run went wrong: no step failed and every assertion held.
+    /// </summary>
+    /// <remarks>
+    /// The run's own record, not the verdict - see <see cref="Verdict"/> for that. It answers "did the run go
+    /// cleanly", which is what makes a run fit to compare later runs against.
     /// </remarks>
     public bool IsValid => Failed == 0 && AssertionsFailed == 0;
 
@@ -140,7 +150,8 @@ public sealed record RunTally
             AssertionsFailed = graph.Assertions.Count(assertion => !assertion.Succeeded),
             Artifacts = graph.Artifacts.Count,
             Variables = graph.Variables.Count,
-            Failures = failures.ToImmutable()
+            Failures = failures.ToImmutable(),
+            Judgement = graph.Judgement
         };
     }
 
@@ -162,11 +173,12 @@ public sealed record RunTally
            && AssertionsFailed == other.AssertionsFailed
            && Artifacts == other.Artifacts
            && Variables == other.Variables
+           && Equals(Judgement, other.Judgement)
            && Failures.SequenceEqual(other.Failures);
 
     /// <inheritdoc />
     public override int GetHashCode()
-        => HashCode.Combine(Lifecycle, IsFinished, Steps, Complete, Failed, AssertionsFailed, Failures.Count);
+        => HashCode.Combine(Lifecycle, IsFinished, Steps, Complete, Failed, AssertionsFailed, Failures.Count, Judgement?.Outcome);
 }
 
 /// <summary>One step that did not pass, and why.</summary>

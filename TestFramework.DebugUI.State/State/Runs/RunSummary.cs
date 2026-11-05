@@ -1,5 +1,6 @@
 ﻿using System;
 using TestFramework.Core.Debugger;
+using TestFramework.DebugUI.State.Board;
 
 namespace TestFramework.DebugUI.State.Runs;
 
@@ -156,10 +157,29 @@ public sealed record RunSummary
     public long? LastSeq { get; init; }
 
     /// <summary>
+    /// Gets the run's own lifecycle state, as its run transitions reported it.
+    /// </summary>
+    /// <remarks>
+    /// Tracked so a run whose execution is over but whose assertions are still being made can say so, rather than
+    /// reading as running until its verdict arrives.
+    /// </remarks>
+    public DebugLifecycleState RunLifecycle { get; init; } = DebugLifecycleState.Initialized;
+
+    /// <summary>
+    /// Gets the judgement the run finished with, once its finish signal has been read.
+    /// </summary>
+    /// <remarks>
+    /// Null for a live run and for a recorded run nobody has opened: the sidecar a recorded run is listed from
+    /// says that it finished, not what its test made of it.
+    /// </remarks>
+    public DebugRunJudgement? Judgement { get; init; }
+
+    /// <summary>
     /// Gets how the run stands, in the one word a list needs.
     /// </summary>
     /// <remarks>
-    /// Derived rather than stored so it cannot fall out of step with the counts beside it.
+    /// Derived rather than stored so it cannot fall out of step with what it is derived from. A finished run's word
+    /// is its test's verdict, by the same rule as the board's tally; the counts beside it explain it, never decide it.
     /// </remarks>
     public RunHealth Health
     {
@@ -168,11 +188,18 @@ public sealed record RunSummary
             if (IsWaitingAtBreakpoint)
                 return RunHealth.Waiting;
 
-            if (Progress is { } progress && !progress.IsValid)
-                return RunHealth.Failed;
+            if (Judgement is not null)
+            {
+                return RunVerdicts.Of(RunLifecycle, Judgement) switch
+                {
+                    RunVerdict.Held => RunHealth.Passed,
+                    RunVerdict.Failed => RunHealth.Failed,
+                    _ => RunHealth.NotJudged
+                };
+            }
 
             if (IsLive)
-                return RunHealth.Running;
+                return RunVerdicts.HasEnded(RunLifecycle) ? RunHealth.Judging : RunHealth.Running;
 
             // A run that stopped without saying so is a killed test host. Calling that "passed"
             // because nothing reported a failure would be the most flattering reading, not the
@@ -180,10 +207,8 @@ public sealed record RunSummary
             if (!IsFinished)
                 return Progress is null ? RunHealth.Unknown : RunHealth.Aborted;
 
-            if (Progress is not { } finished)
-                return RunHealth.Unknown;
-
-            return finished.HasAssertions ? RunHealth.Passed : RunHealth.Unproven;
+            // Finished by its sidecar, but its verdict has not been read: the run has not been opened.
+            return RunHealth.Unknown;
         }
     }
 

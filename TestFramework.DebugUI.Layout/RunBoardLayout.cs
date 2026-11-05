@@ -92,6 +92,7 @@ public static partial class RunBoardLayout
         private void BuildRows()
         {
             int index = 0;
+            HashSet<int> placed = [];
 
             foreach (StageNode stage in graph.Stages)
             {
@@ -102,15 +103,48 @@ public static partial class RunBoardLayout
                              .GroupBy(step => step.LayerIndex)
                              .OrderBy(group => group.Key))
                 {
-                    rows.Add(new Row(index++, stage.Name, [.. layer.OrderBy(step => step.StepId)]));
+                    ImmutableList<StepNode> steps = [.. layer.OrderBy(step => step.StepId)];
+
+                    rows.Add(new Row(index++, stage.Name, steps));
+                    index = AddCheckRows(index, stage.Name, ChecksAfter(steps, placed));
                 }
             }
 
-            AddAssertionRows(index);
+            // Everything not placed under a step: the checks on the finished run, in the assertions stage below it.
+            List<int> remaining = [.. Enumerable.Range(0, checks.Count).Where(at => !placed.Contains(at))];
+
+            AddCheckRows(index, RunChecks.StageName, remaining);
         }
 
         /// <summary>
-        /// Adds the assertions stage below the run: one card per check, a few to a row.
+        /// The checks made after one of a layer's steps, which go in a row directly under that layer.
+        /// </summary>
+        /// <remarks>
+        /// Under the layer rather than beside the step: the board reads top to bottom in the order things happened,
+        /// and a check after a step happens after its layer. A label carried by steps in two stages is placed under
+        /// the first, once.
+        /// </remarks>
+        private List<int> ChecksAfter(ImmutableList<StepNode> layer, HashSet<int> placed)
+        {
+            HashSet<string> labels = layer
+                .Select(step => step.Label)
+                .Where(label => !string.IsNullOrWhiteSpace(label))
+                .Cast<string>()
+                .ToHashSet(StringComparer.Ordinal);
+
+            List<int> after = [];
+
+            for (int at = 0; at < checks.Count; at++)
+            {
+                if (checks[at].AfterStep is { } label && labels.Contains(label) && placed.Add(at))
+                    after.Add(at);
+            }
+
+            return after;
+        }
+
+        /// <summary>
+        /// Adds rows of check cards, a few to a row, and hands back the next row index.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -124,38 +158,59 @@ public static partial class RunBoardLayout
         /// drew has nothing to run a pipe from, and inventing a source for it would draw a flow that did
         /// not happen - so that card simply has nothing plugged into it.
         /// </para>
+        /// <para>
+        /// A card's id is the check's index in <see cref="checks"/>, wherever it is drawn, so a card under a step and
+        /// one in the assertions stage can never be taken for each other.
+        /// </para>
         /// </remarks>
-        private void AddAssertionRows(int index)
+        private int AddCheckRows(int index, string stageName, IReadOnlyList<int> cardsToPlace)
         {
-            if (checks.Count == 0)
-                return;
+            for (int first = 0; first < cardsToPlace.Count; first += RunChecks.PerRow)
+            {
+                ImmutableList<StepNode> cards =
+                [
+                    .. cardsToPlace
+                        .Skip(first)
+                        .Take(RunChecks.PerRow)
+                        .Select(at => new StepNode
+                        {
+                            StepId = at,
+                            Name = checks[at].Name,
+                            Inputs = checks[at].Value is { } value ? [produced[value]] : []
+                        })
+                ];
 
+                rows.Add(new Row(index++, stageName, cards, isAssertions: true));
+            }
+
+            return index;
+        }
+
+        /// <summary>The run's checks, one per card, in the order they were first made.</summary>
+        private readonly ImmutableList<RunCheck> checks = RunChecks.Of(graph);
+
+        /// <summary>The declared output each produced value was first declared as, which a check card takes as its input.</summary>
+        private readonly Dictionary<string, StepIO> produced = ProducedValues(graph);
+
+        private static Dictionary<string, StepIO> ProducedValues(RunGraph graph)
+        {
             Dictionary<string, StepIO> produced = new(StringComparer.Ordinal);
 
             foreach (StepIO output in graph.Stages.SelectMany(stage => stage.Steps).SelectMany(step => step.Outputs))
                 produced.TryAdd(output.Key, output);
 
-            for (int first = 0; first < checks.Count; first += RunChecks.PerRow)
-            {
-                ImmutableList<StepNode> cards =
-                [
-                    .. checks
-                        .Skip(first)
-                        .Take(RunChecks.PerRow)
-                        .Select((check, offset) => new StepNode
-                        {
-                            StepId = first + offset,
-                            Name = check.Name,
-                            Inputs = check.Value is { } value ? [produced[value]] : []
-                        })
-                ];
-
-                rows.Add(new Row(index++, RunChecks.StageName, cards, isAssertions: true));
-            }
+            return produced;
         }
 
-        /// <summary>The run's checks, one per card, in the order the assertions stage draws them.</summary>
-        private readonly ImmutableList<RunCheck> checks = RunChecks.Of(graph);
+        /// <summary>
+        /// Where a box is kept: a step by its stage and index, a check card by its index among the checks.
+        /// </summary>
+        /// <remarks>
+        /// A check card sits in a step's stage when it follows one of its steps, so the stage cannot tell the two
+        /// kinds apart - and a card's id would collide with the step of the same index.
+        /// </remarks>
+        private static StepKey KeyOf(Row row, StepNode step)
+            => new(row.IsAssertions ? RunChecks.StageName : row.StageName, step.StepId);
 
         /// <summary>
         /// Fixes every x coordinate: the steps, their connectors, and the values beneath them.
@@ -178,7 +233,7 @@ public static partial class RunBoardLayout
                 foreach (StepNode step in row.Steps)
                 {
                     StepBox box = new(row, step, x, HeightOf(row, step));
-                    steps[new StepKey(row.StageName, step.StepId)] = box;
+                    steps[KeyOf(row, step)] = box;
 
                     PlaceConnectors(box);
 
@@ -214,7 +269,7 @@ public static partial class RunBoardLayout
         }
 
         private IEnumerable<StepBox> BoxesIn(Row row)
-            => row.Steps.Select(step => steps[new StepKey(row.StageName, step.StepId)]);
+            => row.Steps.Select(step => steps[KeyOf(row, step)]);
 
         /// <summary>
         /// How tall a step's card is.

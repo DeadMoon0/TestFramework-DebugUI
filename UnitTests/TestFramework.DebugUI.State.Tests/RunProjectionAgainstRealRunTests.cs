@@ -10,6 +10,7 @@ using TestFramework.Core.Logging;
 using TestFramework.Core.Steps;
 using TestFramework.Core.Steps.Options;
 using TestFramework.Core.Timelines;
+using TestFramework.Core.Timelines.Assertions;
 using TestFramework.Core.Variables;
 using TestFramework.DebugUI.State.Board;
 
@@ -165,7 +166,8 @@ public class RunProjectionAgainstRealRunTests(JournalFixture fixture)
             .Label("explodes")
             .Build();
 
-        await timeline.SetupRun().RunAsync();
+        // Failing is the point, so the test says so; otherwise the completion check fails the test.
+        await timeline.SetupRun().RunAsync(run => run.ExpectIncomplete());
 
         RunGraph graph = Replay(out _);
 
@@ -179,6 +181,48 @@ public class RunProjectionAgainstRealRunTests(JournalFixture fixture)
         Assert.NotNull(attempt.Failure);
         Assert.Equal("kaboom", attempt.Failure!.Message);
         Assert.Contains("InvalidOperationException", attempt.Failure.ExceptionType, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARunThatFailedAsItsTestExpectedIsJudgedHeld()
+    {
+        // The verdict end to end: the run broke, the test said it would, and what arrives is a held judgement on a
+        // run in Error - with the completion check reported as the assertion it is.
+        Timeline timeline = Timeline.Create()
+            .Trigger(new ThrowingStep("on purpose"))
+            .Label("breaks")
+            .Build();
+
+        await timeline.SetupRun().RunAsync(run => run.ExpectIncomplete());
+
+        RunGraph graph = Replay(out _);
+
+        Assert.Equal(DebugLifecycleState.Error, graph.Lifecycle);
+        Assert.Equal(RunVerdict.Held, RunTally.Of(graph).Verdict);
+
+        AssertionNode completion = Assert.Single(graph.Assertions, assertion => assertion.TargetKind == DebugAssertionTargetKind.StepList);
+        Assert.Equal("Incomplete", completion.AssertionName);
+        Assert.Equal(DebugAssertionPhase.AfterRun, completion.Phase);
+        Assert.True(completion.Succeeded);
+    }
+
+    [Fact]
+    public async Task ACheckAfterAStepArrivesAsOneAndBeforeTheVerdict()
+    {
+        Timeline timeline = Timeline.Create()
+            .Trigger(new SetVariableStep("orderId", 7))
+            .Label("produce")
+            .Build();
+
+        await timeline.SetupRun()
+            .AssertAfterStep("produce", view => view.Variable<int>("orderId").Should().Be(7))
+            .RunAsync();
+
+        RunGraph graph = Replay(out _);
+
+        AssertionNode check = Assert.Single(graph.Assertions, assertion => assertion.Phase == DebugAssertionPhase.AfterStep);
+        Assert.Equal("produce", check.AfterStep);
+        Assert.Equal(DebugJudgementOutcome.Held, graph.Judgement?.Outcome);
     }
 
     [Fact]

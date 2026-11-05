@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Immutable;
 using System.Linq;
+using TestFramework.Core.Debugger;
 using TestFramework.DebugUI.State.Board;
 using TestFramework.DebugUI.State.Runs;
 
@@ -188,9 +189,10 @@ public class RunTreeTests
         // if either were to count as needing attention the strip would be the wall it replaced.
         Assert.True(RunTree.NeedsAttention(RunHealth.Failed));
         Assert.True(RunTree.NeedsAttention(RunHealth.Aborted));
-        Assert.True(RunTree.NeedsAttention(RunHealth.Unproven));
+        Assert.True(RunTree.NeedsAttention(RunHealth.NotJudged));
         Assert.True(RunTree.NeedsAttention(RunHealth.Waiting));
         Assert.True(RunTree.NeedsAttention(RunHealth.Running));
+        Assert.True(RunTree.NeedsAttention(RunHealth.Judging));
 
         Assert.False(RunTree.NeedsAttention(RunHealth.Passed));
         Assert.False(RunTree.NeedsAttention(RunHealth.Unknown));
@@ -281,13 +283,15 @@ public class RunTreeTests
         => Run(sessionId, at: at) with
         {
             IsFinished = true,
-            Progress = RunProgress.Empty with { Steps = 1, AssertionsPassed = 1 }
+            Progress = RunProgress.Empty with { Steps = 1, AssertionsPassed = 1 },
+            Judgement = new DebugRunJudgement { Outcome = DebugJudgementOutcome.Held }
         };
 
     private static RunSummary Failed(string sessionId, int at)
         => Run(sessionId, at: at) with
         {
             IsFinished = true,
-            Progress = RunProgress.Empty with { Steps = 1, AssertionsFailed = 1 }
+            Progress = RunProgress.Empty with { Steps = 1, AssertionsFailed = 1 },
+            Judgement = new DebugRunJudgement { Outcome = DebugJudgementOutcome.Failed }
         };
 }

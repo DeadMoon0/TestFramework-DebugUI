@@ -103,6 +103,22 @@ public class RunProjectionLifecycleTests
     }
 
     [Fact]
+    public void TheFinishCarriesTheTestsVerdict()
+    {
+        DebugRunJudgement failed = new() { Outcome = DebugJudgementOutcome.Failed, Failure = "AssertionFailedException: expected 'Ada'" };
+
+        RunGraph graph = RunProjection.ApplyRunFinished(Seed(), Finished(failed));
+
+        Assert.Equal(failed, graph.Judgement);
+    }
+
+    [Fact]
+    public void ARunHasNoVerdictBeforeItsFinish()
+    {
+        Assert.Null(Seed().Judgement);
+    }
+
+    [Fact]
     public void ReplayingTheFinishSignalIsANoOp()
     {
         RunGraph once = RunProjection.ApplyRunFinished(Seed(), Finished());
@@ -118,7 +134,11 @@ public class RunProjectionLifecycleTests
         StepId = stepId
     };
 
-    private static PipeTimelineRunFinishedSignal Finished() => new() { SessionId = "session-1" };
+    private static PipeTimelineRunFinishedSignal Finished(DebugRunJudgement? judgement = null) => new()
+    {
+        SessionId = "session-1",
+        Judgement = judgement ?? new DebugRunJudgement { Outcome = DebugJudgementOutcome.Held }
+    };
 
     private static PipeEntityTransitionSignal Running(int stepId) => new()
     {

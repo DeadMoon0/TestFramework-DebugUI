@@ -83,7 +83,7 @@
 
                     <shell:UC_Toggle x:Name="tgFailuresOnly" Margin="0 0 0 12"
                                      Label="Only report runs that need looking at"
-                                     Note="Failed, aborted and unproven runs only."/>
+                                     Note="Failed, aborted and not judged runs only."/>
 
                     <Border Height="1" Background="{StaticResource SurfaceDivider}" Margin="0 6 0 12"/>
 

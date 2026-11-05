@@ -159,11 +159,12 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
         }
 
         Count(RunHealth.Running, "running");
+        Count(RunHealth.Judging, "judging");
         Count(RunHealth.Waiting, "paused");
         Count(RunHealth.Failed, "failed");
         Count(RunHealth.Aborted, "aborted");
+        Count(RunHealth.NotJudged, "not judged");
         Count(RunHealth.Passed, "passed");
-        Count(RunHealth.Unproven, "unproven");
         Count(RunHealth.Unknown, "not opened");
 
         return string.Join(" · ", parts);
@@ -284,7 +285,7 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
     /// What the attention strip is called, which is what is in it.
     /// </summary>
     /// <remarks>
-    /// Named by the states actually present. "NEEDS ATTENTION" over a single unproven run overstates it,
+    /// Named by the states actually present. "NEEDS ATTENTION" over a single run being judged overstates it,
     /// and over two failures understates it.
     /// </remarks>
     private static string Heading(ImmutableList<RunSummary> attention)
@@ -300,9 +301,10 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
 
         Count(RunHealth.Waiting, "PAUSED");
         Count(RunHealth.Running, "RUNNING");
+        Count(RunHealth.Judging, "JUDGING");
         Count(RunHealth.Failed, "FAILED");
         Count(RunHealth.Aborted, "ABORTED");
-        Count(RunHealth.Unproven, "UNPROVEN");
+        Count(RunHealth.NotJudged, "NOT JUDGED");
 
         return string.Join("  ·  ", parts);
     }

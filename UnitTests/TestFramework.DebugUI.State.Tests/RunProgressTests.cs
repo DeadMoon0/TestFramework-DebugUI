@@ -114,7 +114,7 @@ public class RunProgressTests : IDisposable
     }
 
     [Fact]
-    public void ARunThatPassedEverythingItAssertedReadsAsPassed()
+    public void ARunWhoseTestHeldReadsAsPassed()
     {
         StateStore<MainState> store = CreateStore();
 
@@ -122,28 +122,32 @@ public class RunProgressTests : IDisposable
             Init("s1", "First"),
             Settled("s1", 0, DebugLifecycleState.Complete),
             Assertion("s1", succeeded: true),
-            Finished("s1")));
+            Finished("s1", DebugJudgementOutcome.Held)));
 
         Assert.Equal(RunHealth.Passed, Run(store, "s1").Health);
     }
 
     [Fact]
-    public void ARunThatAssertedNothingReadsAsUnproven()
+    public void ARunThatFailedOnPurposeReadsAsPassed()
     {
-        // Not as passed. Nothing threw is the most flattering reading of the evidence, not the
-        // honest one, and a home page full of green for runs that checked nothing is a lie.
+        // A step broke, and the test said it would: its assertions - the completion check expecting an incomplete
+        // run among them - held. What the test made of the run decides, not what the run's steps did.
         StateStore<MainState> store = CreateStore();
 
         store.Dispatch(MainActions.IngestBatch, Batch(
             Init("s1", "First"),
-            Settled("s1", 0, DebugLifecycleState.Complete),
-            Finished("s1")));
+            Settled("s1", 0, DebugLifecycleState.Error),
+            RunEnded("s1", DebugLifecycleState.Error),
+            Assertion("s1", succeeded: true),
+            Finished("s1", DebugJudgementOutcome.Held)));
 
-        Assert.Equal(RunHealth.Unproven, Run(store, "s1").Health);
+        RunSummary run = Run(store, "s1");
+        Assert.Equal(1, run.Progress!.Failed);
+        Assert.Equal(RunHealth.Passed, run.Health);
     }
 
     [Fact]
-    public void AFailingAssertionFailsTheRunEvenWhenEveryStepPassed()
+    public void ARunWhoseTestFailedReadsAsFailedEvenWhenEveryStepPassed()
     {
         StateStore<MainState> store = CreateStore();
 
@@ -151,9 +155,23 @@ public class RunProgressTests : IDisposable
             Init("s1", "First"),
             Settled("s1", 0, DebugLifecycleState.Complete),
             Assertion("s1", succeeded: false),
-            Finished("s1")));
+            Finished("s1", DebugJudgementOutcome.Failed)));
 
         Assert.Equal(RunHealth.Failed, Run(store, "s1").Health);
+    }
+
+    [Fact]
+    public void ARunThatThrewBeforeItsAssertionsReadsAsNotJudged()
+    {
+        // Neither passed nor failed: the test never got to say anything about it.
+        StateStore<MainState> store = CreateStore();
+
+        store.Dispatch(MainActions.IngestBatch, Batch(
+            Init("s1", "First"),
+            RunEnded("s1", DebugLifecycleState.Error),
+            Finished("s1", DebugJudgementOutcome.NotJudged)));
+
+        Assert.Equal(RunHealth.NotJudged, Run(store, "s1").Health);
     }
 
     [Fact]
@@ -164,6 +182,21 @@ public class RunProgressTests : IDisposable
         store.Dispatch(MainActions.IngestBatch, Batch(Init("s1", "First")));
 
         Assert.Equal(RunHealth.Running, Run(store, "s1").Health);
+    }
+
+    [Fact]
+    public void AFailedStepGivesNoVerdictBeforeTheTestHasJudgedTheRun()
+    {
+        // The step may be failing on purpose; calling the run failed now would be a verdict the test has not given.
+        StateStore<MainState> store = CreateStore();
+
+        store.Dispatch(MainActions.IngestBatch, Batch(Init("s1", "First"), Settled("s1", 0, DebugLifecycleState.Error)));
+
+        Assert.Equal(RunHealth.Running, Run(store, "s1").Health);
+
+        store.Dispatch(MainActions.IngestBatch, Batch(RunEnded("s1", DebugLifecycleState.Error)));
+
+        Assert.Equal(RunHealth.Judging, Run(store, "s1").Health);
     }
 
     [Fact]
@@ -234,7 +267,7 @@ public class RunProgressTests : IDisposable
             Init("s1", "Recorded"),
             Settled("s1", 0, DebugLifecycleState.Complete),
             Assertion("s1", succeeded: true),
-            Finished("s1")));
+            Finished("s1", DebugJudgementOutcome.Held)));
 
         Assert.Equal(RunHealth.Passed, Run(store, "s1").Health);
     }
@@ -253,7 +286,7 @@ public class RunProgressTests : IDisposable
             Settled("s1", 1, DebugLifecycleState.Error),
             Assertion("s1", succeeded: true),
             Assertion("s1", succeeded: false),
-            Finished("s1")));
+            Finished("s1", DebugJudgementOutcome.Failed)));
 
         RunProgress progress = Run(store, "s1").Progress!;
         RunTally tally = RunTally.Of(store.GetValue(state => state.Board.ActiveRun));
@@ -266,6 +299,8 @@ public class RunProgressTests : IDisposable
         Assert.Equal(tally.AssertionsPassed, progress.AssertionsPassed);
         Assert.Equal(tally.AssertionsFailed, progress.AssertionsFailed);
         Assert.Equal(tally.IsValid, progress.IsValid);
+        Assert.Equal(RunVerdict.Failed, tally.Verdict);
+        Assert.Equal(RunHealth.Failed, Run(store, "s1").Health);
     }
 
     [Fact]
@@ -307,7 +342,7 @@ public class RunProgressTests : IDisposable
     {
         StateStore<MainState> store = CreateStore();
 
-        store.Dispatch(MainActions.IngestBatch, Batch(Init("s1", "First"), Finished("s1")));
+        store.Dispatch(MainActions.IngestBatch, Batch(Init("s1", "First"), Finished("s1", DebugJudgementOutcome.Held)));
 
         Assert.NotNull(Run(store, "s1").FinishedAtUtc);
         Assert.NotNull(Run(store, "s1").Duration);
@@ -368,7 +403,19 @@ public class RunProgressTests : IDisposable
         StepId = 0
     });
 
-    private static DebugEnvelope Finished(string sessionId) => Wrap(new PipeTimelineRunFinishedSignal { SessionId = sessionId });
+    private static DebugEnvelope Finished(string sessionId, DebugJudgementOutcome outcome) => Wrap(new PipeTimelineRunFinishedSignal
+    {
+        SessionId = sessionId,
+        Judgement = new DebugRunJudgement { Outcome = outcome }
+    });
+
+    private static DebugEnvelope RunEnded(string sessionId, DebugLifecycleState state) => Wrap(new PipeEntityTransitionSignal
+    {
+        SessionId = sessionId,
+        EntityKind = DebugEntityKind.Run,
+        State = state,
+        PreviousState = DebugLifecycleState.Running
+    });
 
     private static DebugStepState Step(string name) => new()
     {

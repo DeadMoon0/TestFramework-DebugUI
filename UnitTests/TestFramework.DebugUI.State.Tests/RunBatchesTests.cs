@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Immutable;
 using System.Linq;
+using TestFramework.Core.Debugger;
 using TestFramework.DebugUI.State.Runs;
 
 namespace TestFramework.DebugUI.State.Tests;
@@ -134,13 +135,15 @@ public class RunBatchesTests
         => Run(sessionId, seconds) with
         {
             IsFinished = true,
-            Progress = RunProgress.Empty with { Steps = 1, AssertionsPassed = 1 }
+            Progress = RunProgress.Empty with { Steps = 1, AssertionsPassed = 1 },
+            Judgement = new DebugRunJudgement { Outcome = DebugJudgementOutcome.Held }
         };
 
     private static RunSummary Failed(string sessionId, int seconds)
         => Run(sessionId, seconds) with
         {
             IsFinished = true,
-            Progress = RunProgress.Empty with { Steps = 1, AssertionsFailed = 1 }
+            Progress = RunProgress.Empty with { Steps = 1, AssertionsFailed = 1 },
+            Judgement = new DebugRunJudgement { Outcome = DebugJudgementOutcome.Failed }
         };
 }

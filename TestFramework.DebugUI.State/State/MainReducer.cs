@@ -172,13 +172,19 @@ public sealed class MainReducer : Reducer<MainState>
     private static RunSummary Summarise(RunSummary existing, DebugEnvelope envelope, IPipeSignal signal)
         => signal switch
         {
-            PipeTimelineRunFinishedSignal => existing with
+            // The last thing a run says, after every assertion on it: the verdict arrives here and nowhere else.
+            PipeTimelineRunFinishedSignal finished => existing with
             {
                 IsFinished = true,
                 IsLive = false,
                 IsWaitingAtBreakpoint = false,
-                FinishedAtUtc = envelope.AtUtc
+                FinishedAtUtc = envelope.AtUtc,
+                Judgement = finished.Judgement ?? DebugRunJudgement.NotJudged
             },
+
+            // The run's own end, which comes before its assertions are made. Kept so the list can say the run is
+            // being judged rather than still running.
+            PipeEntityTransitionSignal { EntityKind: DebugEntityKind.Run } run => existing with { RunLifecycle = run.State },
             PipeBreakpointHitRequestSignal => existing with { IsWaitingAtBreakpoint = true },
 
             // A run listed from disk gets its structure only when someone opens it and the journal

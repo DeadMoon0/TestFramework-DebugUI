@@ -51,8 +51,11 @@ Signal kinds: `InitTimelineRun`, `EntityTransition`, `ValueUpdate`, `LogEntry`, 
 `CaptureWidgetRequest` / `CaptureWidgetAck`.
 
 Kinds are appended, never renumbered, and the three most recent went on without a protocol version
-bump — a consumer that has never heard of a kind still reads every other frame, which is what lets a
-journal recorded months ago still open.
+bump — a consumer that has never heard of a kind still reads every other frame. A change to a
+payload's shape does bump it (v5 added the run's verdict to `TimelineRunFinished`), and the codec
+refuses any other version outright: a recording from another version is left out of the run list
+and counted once in the feed, one opened by path says which version it was made with, and a live
+run from another version is reported in the feed instead of silently never appearing.
 
 ### Everything is queued except the breakpoint exchange
 
@@ -94,7 +97,15 @@ its own task, so a suite running twenty timelines at once does not make them que
 
 `HandleAsync` applies transport-level meaning before anything reaches the store:
 
-- `TimelineRunFinished` marks the session finished and is passed on.
+- `TimelineRunFinished` marks the session finished and is passed on. It is the last frame of a run
+  and carries the test's verdict (`DebugRunJudgement`: Held, Failed with what the assertions threw,
+  or NotJudged when the run threw before its assertions ran). Every assertion arrives before it, so
+  nothing is ever added to a finished run. The run list, the summary page and the tray all take the
+  verdict from here, never from the step counts: a run that failed on purpose is a passing test.
+  Between the run's own terminal transition and this frame the run reads as *judging*.
+- `Assertion` frames say when they were made. A check made after a step (`AfterStep`, with the step's
+  label) is drawn under that step's layer, inside its stage; one made on the finished run is drawn in
+  the assertions stage below the board.
 - `BreakpointHitRequest` is answered. If the UI's pause policy says hold, the request is recorded as
   pending and raised so the UI can offer a release; otherwise a `BreakpointHitContinue` goes back
   immediately and the envelope is **not** raised. A frame that cannot be read is still answered — a

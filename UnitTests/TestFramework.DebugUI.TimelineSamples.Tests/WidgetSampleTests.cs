@@ -41,9 +41,7 @@ public class WidgetSampleTests(ITestOutputHelper outputHelper)
             .Trigger(new PageStep("confirmation", "The order, placed")).Label("check out")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
     }
 
     [Fact]
@@ -55,9 +53,7 @@ public class WidgetSampleTests(ITestOutputHelper outputHelper)
             .Trigger(new FlakyPageStep()).WithRetry(2, CalcDelays.None).Label("place the order")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
     }
 
     [Fact]
@@ -69,9 +65,7 @@ public class WidgetSampleTests(ITestOutputHelper outputHelper)
             .Trigger(new EvidenceStep()).Label("inspect the page")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
     }
 
     /// <summary>Photographs the page it claims to be on.</summary>

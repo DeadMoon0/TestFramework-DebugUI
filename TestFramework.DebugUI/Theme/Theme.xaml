@@ -85,7 +85,7 @@
 
     <!--
         Human ink. Annotations are somebody's opinion drawn over the framework's record, and the board's own
-        colours are already spoken for - red is failed, amber unproven, green passed, blue running, purple
+        colours are already spoken for - red is failed, amber not judged, green passed, blue running, purple
         paused. These are marker colours rather than state colours, and every mark is drawn over a dark halo as
         well, so a drawing reads as something laid on top rather than as another verdict.
     -->

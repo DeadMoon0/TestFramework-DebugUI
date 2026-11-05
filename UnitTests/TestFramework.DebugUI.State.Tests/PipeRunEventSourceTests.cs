@@ -196,7 +196,8 @@ public sealed class PipeRunEventSourceTests
             .Label("cancelled")
             .Build();
 
-        Task run = timeline.SetupRun().RunAsync();
+        // A cancelled run does not complete, and that is what this test asks of it.
+        Task run = timeline.SetupRun().RunAsync(finished => finished.ExpectIncomplete());
 
         Assert.True(waiting.Started.Wait(Patience), "The step never started, so there was nothing to cancel.");
 
@@ -324,6 +325,40 @@ public sealed class PipeRunEventSourceTests
         Assert.Equal(1, watcher.Source.AttachedRunCount);
         Assert.True(owner.IsConnected);
     }
+
+    [Fact]
+    public async Task ARunFromAnotherProtocolVersionIsReportedRatherThanNeverAppearing()
+    {
+        // A test host on an older Core speaks an older protocol. Every frame it sends is refused, and before this
+        // was said its run simply never showed up - which reads as the UI not listening.
+        using PipeScope scope = new();
+        using Watcher watcher = new(scope.PipeName);
+
+        DebugEnvelope older = DebugEnvelopeCodec.Wrap(Init("older"), 1) with { V = DebugProtocol.Version - 1 };
+        byte[] frame = DebugEnvelopeCodec.EncodeFrame(older);
+
+        // Twice, as such a producer does: it reconnects for each signal after its connection is closed.
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            using NamedPipeClientStream client = new(".", scope.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await client.ConnectAsync((int)Patience.TotalMilliseconds);
+            await client.WriteAsync(frame, 0, frame.Length);
+            await client.FlushAsync();
+
+            // Refused means closed: the read ends rather than waiting for a reply.
+            byte[] nothing = new byte[1];
+            Assert.Equal(0, await client.ReadAsync(nothing, 0, 1).WaitAsync(Patience));
+        }
+
+        await WaitForAsync(() => ReportsOlderVersion(watcher) > 0, "A run from another protocol version was dropped without a word.");
+        Assert.Equal(1, ReportsOlderVersion(watcher));
+        Assert.Equal(0, watcher.Source.AttachedRunCount);
+    }
+
+    private static int ReportsOlderVersion(Watcher watcher)
+        => watcher.Notices.Count(entry => entry.Severity == FeedSeverity.Error
+                                          && entry.Detail is { } detail
+                                          && detail.Contains($"v{DebugProtocol.Version - 1}", StringComparison.Ordinal));
 
     [Fact]
     public async Task ARunThatDisappearsIsReportedRatherThanLeftHanging()

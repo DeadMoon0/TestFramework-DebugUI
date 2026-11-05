@@ -131,6 +131,32 @@ public class RunBaselineSelectorTests
     }
 
     [Fact]
+    public void ARunWhoseTestFailedIsNotABaselineEvenWhenNothingTheFrameworkSawFailed()
+    {
+        // An Assert.Equal in the callback that did not hold reaches the debugger only as the verdict.
+        Assert.False(RunBaselineSelector.IsUsableBaseline(Finished(assertionHeld: null, judged: DebugJudgementOutcome.Failed)));
+    }
+
+    [Fact]
+    public void ARunThatFailedOnPurposeIsNotABaselineThoughItsTestPassed()
+    {
+        // Its values are those of a run that broke; compared against, it would badge a clean run's values as changed.
+        RunGraph brokeOnPurpose = RunProjection.ApplyTransition(Finished(assertionHeld: true), new PipeEntityTransitionSignal
+        {
+            SessionId = "baseline",
+            EntityKind = DebugEntityKind.Step,
+            Stage = "Main",
+            StepId = 0,
+            State = DebugLifecycleState.Error,
+            PreviousState = DebugLifecycleState.Running,
+            OccurredAtUtc = Noon
+        });
+
+        Assert.Equal(RunVerdict.Held, RunTally.Of(brokeOnPurpose).Verdict);
+        Assert.False(RunBaselineSelector.IsUsableBaseline(brokeOnPurpose));
+    }
+
+    [Fact]
     public void ARunThatNeverReachedItsFinishIsNotABaseline()
     {
         // A killed test host. Its values are whatever it got to before dying.
@@ -148,12 +174,13 @@ public class RunBaselineSelectorTests
         [
             Envelope(Init()),
             Envelope(ValueUpdate("greeting", "hello")),
-            Envelope(new PipeTimelineRunFinishedSignal { SessionId = "baseline" })
+            Envelope(new PipeTimelineRunFinishedSignal { SessionId = "baseline", Judgement = new DebugRunJudgement { Outcome = DebugJudgementOutcome.Held } })
         ];
 
         RunGraph replayed = RunBaselineSelector.Replay(envelopes);
 
         Assert.True(replayed.IsFinished);
+        Assert.Equal(DebugJudgementOutcome.Held, replayed.Judgement?.Outcome);
         Assert.Equal("hello", replayed.Variables["greeting"].Description.Preview?.Text);
     }
 
@@ -217,9 +244,14 @@ public class RunBaselineSelectorTests
         IsFinished = true
     };
 
-    /// <summary>A finished run with one step complete and optionally one assertion.</summary>
-    private static RunGraph Finished(bool? assertionHeld)
+    /// <summary>
+    /// A finished run with one step complete and optionally one assertion, judged as a real run would be unless told
+    /// otherwise: held, unless its assertion did not hold.
+    /// </summary>
+    private static RunGraph Finished(bool? assertionHeld, DebugJudgementOutcome? judged = null)
     {
+        DebugJudgementOutcome outcome = judged ?? (assertionHeld == false ? DebugJudgementOutcome.Failed : DebugJudgementOutcome.Held);
+
         RunGraph graph = RunProjection.ApplyTransition(Structure(), new PipeEntityTransitionSignal
         {
             SessionId = "baseline",
@@ -234,7 +266,11 @@ public class RunBaselineSelectorTests
         if (assertionHeld is { } held)
             graph = RunProjection.ApplyAssertion(graph, Assertion(held));
 
-        return RunProjection.ApplyRunFinished(graph, new PipeTimelineRunFinishedSignal { SessionId = "baseline" });
+        return RunProjection.ApplyRunFinished(graph, new PipeTimelineRunFinishedSignal
+        {
+            SessionId = "baseline",
+            Judgement = new DebugRunJudgement { Outcome = outcome }
+        });
     }
 
     private static PipeAssertionSignal Assertion(bool succeeded) => new()

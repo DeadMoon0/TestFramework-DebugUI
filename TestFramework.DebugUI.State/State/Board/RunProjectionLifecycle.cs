@@ -41,12 +41,13 @@ public static partial class RunProjection
     }
 
     /// <summary>
-    /// Marks the run as having stopped producing events.
+    /// Marks the run as having stopped producing events, and records the test's verdict on it.
     /// </summary>
     /// <remarks>
-    /// The run's outcome is not set here: it arrived earlier as a run transition. This records only
+    /// The run's own outcome is not set here: it arrived earlier as a run transition. This records
     /// that the stream ended, which is the difference between a run that finished and one whose
-    /// producer disappeared — the latter never reaches this and is what the UI shows as aborted.
+    /// producer disappeared — the latter never reaches this and is what the UI shows as aborted —
+    /// and the judgement, which is the last thing a run says and arrives after every assertion.
     /// Any step still shown as paused is released, because nothing is waiting on it any more.
     /// </remarks>
     public static RunGraph ApplyRunFinished(RunGraph graph, PipeTimelineRunFinishedSignal signal)
@@ -60,6 +61,10 @@ public static partial class RunProjection
         return graph with
         {
             IsFinished = true,
+
+            // Required by the protocol; a payload that still arrives without one carried no verdict, and saying
+            // so beats inventing one.
+            Judgement = signal.Judgement ?? DebugRunJudgement.NotJudged,
             Stages = graph.Stages.ConvertAll(ClearPauses)
         };
     }

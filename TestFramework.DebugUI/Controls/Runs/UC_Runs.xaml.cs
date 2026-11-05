@@ -456,9 +456,10 @@ public partial class UC_Runs : UserControl, IDisposable, IPanelActions
     {
         RunHealth.Waiting => "paused",
         RunHealth.Running => "running",
+        RunHealth.Judging => "judging…",
         RunHealth.Failed => "failed",
         RunHealth.Aborted => "did not finish",
-        RunHealth.Unproven => "proved nothing",
+        RunHealth.NotJudged => "not judged",
         RunHealth.Passed => "passed",
         _ => "not opened"
     };

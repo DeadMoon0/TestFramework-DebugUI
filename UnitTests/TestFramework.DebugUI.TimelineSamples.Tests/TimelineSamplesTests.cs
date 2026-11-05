@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using TestFramework.Core.Exceptions;
 using TestFramework.Core.Steps.Options;
 using TestFramework.Core.Timelines;
+using TestFramework.Core.Timelines.Assertions;
 using TestFramework.Core.Variables;
 using TestFramework.LocalIO;
 using TestFramework.Simple;
@@ -59,24 +60,33 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
         Timeline timeline = Timeline.Create()
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
+        // Completion is checked by default once the run is over, so a run asked nothing else needs no callback.
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
     }
 
+    /// <summary>
+    /// A run checked both ways: after a step while it runs, and once it is over.
+    /// </summary>
+    /// <remarks>
+    /// The two are drawn in different places - the check after a step under that step, the check on the finished
+    /// run in the assertions stage - so this one sample puts a card in each.
+    /// </remarks>
     [Fact]
     public async Task VariablesAndAssertions_Completes()
     {
         Timeline timeline = Timeline.Create()
             .SetVariable("name", Var.Const("Ada"))
             .Transform(Var.Ref<string>("name"), "greeting", name => $"Hello {name}")
-            .AssertVariable(Var.Ref<string>("greeting"), greeting => greeting == "Hello Ada")
+            .Label("greet")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
-        Assert.Equal("Hello Ada", run.VariableStore.GetVariable<string>("greeting"));
+        await timeline.SetupRun(outputHelper.WriteLine)
+            .AssertAfterStep("greet", view => view.Variable<string>("greeting").Should().Be("Hello Ada"))
+            .RunAsync(run =>
+            {
+                run.Variable<string>("greeting").Should().Exist().And().Be("Hello Ada");
+                Assert.Equal("Hello Ada", run.VariableStore.GetVariable<string>("greeting"));
+            });
     }
 
     /// <summary>
@@ -84,20 +94,42 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
     /// </summary>
     /// <remarks>
     /// Every other sample passes, so without this one nothing here ever drives the UI's failure
-    /// path: no red verdict, no failed step, no failure detail in the panel. The test passes by the
-    /// run failing.
+    /// path: no red verdict, no failed check, no failure detail in the panel. The test passes by the
+    /// run failing - outside the run, so the run itself is judged failed and the UI shows it red.
     /// </remarks>
     [Fact]
     public async Task AssertionThatDoesNotHold_FailsTheRun()
     {
         Timeline timeline = Timeline.Create()
             .SetVariable("name", Var.Const("Grace"))
-            .AssertVariable(Var.Ref<string>("name"), name => name == "Ada")
+            .Label("name")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
+        await Assert.ThrowsAsync<TimelineRunFailedException>(() => timeline.SetupRun(outputHelper.WriteLine)
+            .AssertAfterStep("name", view => view.Variable<string>("name").Should().Be("Ada"))
+            .RunAsync());
+    }
 
-        Assert.Throws<TimelineRunFailedException>(run.EnsureRanToCompletion);
+    /// <summary>
+    /// A run that fails on purpose, which its test expects: a failed step and a valid verdict.
+    /// </summary>
+    /// <remarks>
+    /// The case the verdict exists to tell apart from a failure. The board shows the step red, and the summary
+    /// and the run list still say the run passed, because what the test made of it is what decides.
+    /// </remarks>
+    [Fact]
+    public async Task ExpectedFailure_IsHeld()
+    {
+        Timeline timeline = Timeline.Create()
+            .Trigger(SimpleExt.Trigger.Action(() => throw new InvalidOperationException("Planned sample failure.")))
+            .Label("breaks")
+            .Build();
+
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync(run =>
+        {
+            run.ExpectIncomplete();
+            Assert.Single(run.Step("breaks").RetryResults);
+        });
     }
 
     /// <summary>
@@ -121,11 +153,11 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
             .SetVariable("screenshot", Var.Const(SampleBytes(9000)))
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
-        Assert.Equal(4000, run.VariableStore.GetVariable<int[]>("orderIds")!.Length);
-        Assert.Equal(9000, run.VariableStore.GetVariable<byte[]>("screenshot")!.Length);
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync(run =>
+        {
+            Assert.Equal(4000, run.VariableStore.GetVariable<int[]>("orderIds")!.Length);
+            Assert.Equal(9000, run.VariableStore.GetVariable<byte[]>("screenshot")!.Length);
+        });
     }
 
     /// <summary>
@@ -169,14 +201,13 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
             .Transform(Var.Ref<string>("started"), "firstDone", started => $"{started}-first")
             .Trigger(LocalIOExt.Trigger.Cmd(Var.Ref<string>("pause"), Var.Ref<string>("cwd")))
             .Transform(Var.Ref<string>("firstDone"), "secondDone", first => $"{first}-second")
+            .Label("second")
             .Trigger(LocalIOExt.Trigger.Cmd(Var.Ref<string>("pause"), Var.Ref<string>("cwd")))
-            .AssertVariable(Var.Ref<string>("secondDone"), value => value == "yes-first-second")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
-        Assert.Equal("yes-first-second", run.VariableStore.GetVariable<string>("secondDone"));
+        await timeline.SetupRun(outputHelper.WriteLine)
+            .AssertAfterStep("second", view => view.Variable<string>("secondDone").Should().Be("yes-first-second"))
+            .RunAsync(run => Assert.Equal("yes-first-second", run.VariableStore.GetVariable<string>("secondDone")));
     }
 
     [Fact]
@@ -190,12 +221,9 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
                 .SetupArtifact("seed-file")
                 .Build();
 
-            TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine)
+            await timeline.SetupRun(outputHelper.WriteLine)
                 .AddFileArtifact("seed-file", artifactPath, "seed-data")
-                .RunAsync();
-
-            run.EnsureRanToCompletion();
-            Assert.Equal("seed-data", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("seed-file").Last.DataAsUtf8String));
+                .RunAsync(run => Assert.Equal("seed-data", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("seed-file").Last.DataAsUtf8String)));
         }
         finally
         {
@@ -221,14 +249,11 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
                 .RegisterArtifact("event-file", LocalIOExt.Artifacts.FileRef(Var.Ref<string>("artifactPath")))
                 .Build();
 
-            TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine)
+            await timeline.SetupRun(outputHelper.WriteLine)
                 .AddVariable("cmdCreate", TimelineSampleShell.DelayedWriteText(artifactFileName, "event-ready"))
                 .AddVariable("cwd", TimelineSamplePaths.BuildOutput)
                 .AddVariable("artifactPath", artifactPath)
-                .RunAsync();
-
-            run.EnsureRanToCompletion();
-            Assert.Equal("event-ready", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("event-file").Last.DataAsUtf8String));
+                .RunAsync(run => Assert.Equal("event-ready", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("event-file").Last.DataAsUtf8String)));
         }
         finally
         {
@@ -257,11 +282,11 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
             .WithRetry(2, CalcDelays.None)
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
-
-        run.EnsureRanToCompletion();
-        Assert.Equal(3, attempts);
-        Assert.Equal(3, run.Step("flaky").RetryResults.Count);
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync(run =>
+        {
+            Assert.Equal(3, attempts);
+            Assert.Equal(3, run.Step("flaky").RetryResults.Count);
+        });
     }
 
     [Fact]
@@ -280,9 +305,8 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
             })
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
+        await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
 
-        run.EnsureRanToCompletion();
         Assert.Equal(3, seen.Count);
         Assert.Contains("alpha", seen);
         Assert.Contains("beta", seen);
@@ -304,16 +328,16 @@ public sealed class TimelineSamplesTests(ITestOutputHelper outputHelper)
                 .CaptureArtifactVersion("log-file", "after-second-write")
                 .Build();
 
-            TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine)
+            await timeline.SetupRun(outputHelper.WriteLine)
                 .AddVariable("cmdAppendFirst", TimelineSampleShell.AppendText(artifactFileName, "line-one"))
                 .AddVariable("cmdAppendSecond", TimelineSampleShell.AppendText(artifactFileName, "line-two"))
                 .AddVariable("cwd", TimelineSamplePaths.BuildOutput)
                 .AddVariable("artifactPath", artifactPath)
-                .RunAsync();
-
-            run.EnsureRanToCompletion();
-            Assert.Equal("line-one", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("log-file").First.DataAsUtf8String));
-            Assert.Equal("line-one\nline-two", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("log-file")["after-second-write"].DataAsUtf8String));
+                .RunAsync(run =>
+                {
+                    Assert.Equal("line-one", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("log-file").First.DataAsUtf8String));
+                    Assert.Equal("line-one\nline-two", TimelineSampleAssertions.Normalize(run.ArtifactStore.GetFileArtifact("log-file")["after-second-write"].DataAsUtf8String));
+                });
         }
         finally
         {

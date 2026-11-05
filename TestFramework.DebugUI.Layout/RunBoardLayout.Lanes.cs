@@ -22,7 +22,7 @@ public static partial class RunBoardLayout
             {
                 foreach (StepNode step in row.Steps)
                 {
-                    StepBox consumer = steps[new StepKey(row.StageName, step.StepId)];
+                    StepBox consumer = steps[KeyOf(row, step)];
 
                     foreach (StepIO input in Distinct(step.Inputs))
                     {
@@ -41,7 +41,7 @@ public static partial class RunBoardLayout
 
                 foreach (StepNode step in row.Steps)
                 {
-                    StepBox producer = steps[new StepKey(row.StageName, step.StepId)];
+                    StepBox producer = steps[KeyOf(row, step)];
 
                     foreach (StepIO output in Distinct(step.Outputs))
                         lastProducer[output.Key] = new Origin(producer, row.Index);

@@ -141,6 +141,45 @@ public class RunProjectionAssertionTests
         Assert.Equal(2, graph.Assertions.Count);
     }
 
+    [Fact]
+    public void ACheckAfterAStepKeepsWhichStepItFollowed()
+    {
+        // What puts its card under that step on the board rather than with the checks on the finished run.
+        PipeAssertionSignal signal = Assertion("greeting", succeeded: true);
+        signal = signal with { Entry = signal.Entry with { Phase = DebugAssertionPhase.AfterStep, AfterStep = "greet" } };
+
+        AssertionNode assertion = Assert.Single(RunProjection.ApplyAssertion(new RunGraph(), signal).Assertions);
+
+        Assert.Equal(DebugAssertionPhase.AfterStep, assertion.Phase);
+        Assert.Equal("greet", assertion.AfterStep);
+    }
+
+    [Fact]
+    public void ACheckOnTheFinishedRunFollowsNoStep()
+    {
+        // A step label on a check made after the run would pull it onto the board beside a step it did not follow.
+        PipeAssertionSignal signal = Assertion("greeting", succeeded: true);
+        signal = signal with { Entry = signal.Entry with { Phase = DebugAssertionPhase.AfterRun, AfterStep = "greet" } };
+
+        AssertionNode assertion = Assert.Single(RunProjection.ApplyAssertion(new RunGraph(), signal).Assertions);
+
+        Assert.Equal(DebugAssertionPhase.AfterRun, assertion.Phase);
+        Assert.Null(assertion.AfterStep);
+    }
+
+    [Fact]
+    public void TheSameCheckAfterTwoStepsIsTwoChecks()
+    {
+        // The redelivery guard compares nodes; without the step in the comparison the second would be swallowed.
+        PipeAssertionSignal first = Assertion("name", succeeded: true, at: 1);
+        first = first with { Entry = first.Entry with { Phase = DebugAssertionPhase.AfterStep, AfterStep = "one" } };
+
+        RunGraph graph = RunProjection.ApplyAssertion(new RunGraph(), first);
+        graph = RunProjection.ApplyAssertion(graph, first with { Entry = first.Entry with { AfterStep = "two" } });
+
+        Assert.Equal(2, graph.Assertions.Count);
+    }
+
     private static PipeAssertionSignal Assertion(
         string target,
         bool succeeded,
@@ -160,7 +199,8 @@ public class RunProjectionAssertionTests
                 Arguments = [DebugLogField.Of("expected", expected)],
                 Succeeded = succeeded,
                 Actual = new DebugValueDescription { Summary = actual, Shape = DebugValueShape.Text },
-                AssertionScope = scope
+                AssertionScope = scope,
+                Phase = DebugAssertionPhase.AfterRun
             }
         };
 }

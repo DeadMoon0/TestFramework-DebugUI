@@ -83,8 +83,15 @@ public sealed partial class PipeRunEventSource : IRunEventSource, IDisposable
     private readonly CancellationToken shutdownToken;
     private readonly ConcurrentDictionary<string, PipeSession> sessions = new(StringComparer.Ordinal);
 
-    /// <summary>The runs seen finishing, so a check sent to one afterwards is not taken for a crashed run.</summary>
-    private readonly FinishedRunMemory finishedRuns = new(capacity: 512);
+    /// <summary>
+    /// Why first frames could not be read, each said once.
+    /// </summary>
+    /// <remarks>
+    /// A producer on another protocol version reconnects for every signal it sends after its connection is closed,
+    /// so one run of it is dozens of refused connections with the same reason. Said once, the feed tells the reader
+    /// to update something; said each time, it buries everything else in the feed.
+    /// </remarks>
+    private readonly ConcurrentDictionary<string, byte> reportedFirstFrameFailures = new(StringComparer.Ordinal);
 
     private int started;
     private bool disposed;

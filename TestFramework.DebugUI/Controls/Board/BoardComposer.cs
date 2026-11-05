@@ -174,7 +174,8 @@ internal sealed class BoardComposer
     };
 
     /// <summary>
-    /// Builds a check: a card in the assertions stage saying what was checked and whether it held.
+    /// Builds a check: a card - under the step it followed, or in the assertions stage - saying what was checked and
+    /// whether it held.
     /// </summary>
     /// <remarks>
     /// Built from the layout alone - the check's name, its subject and its outcome are on the node - because a

@@ -126,6 +126,32 @@ public class MainReducerTests : IDisposable
     }
 
     [Fact]
+    public void TheVerdictReachesBothTheListAndTheBoard()
+    {
+        // Two surfaces answer "did this pass": the run list from its summary, the board from its graph. The verdict
+        // has to arrive at both from the one signal that carries it.
+        StateStore<MainState> store = CreateStore();
+        DebugRunJudgement failed = new() { Outcome = DebugJudgementOutcome.Failed, Failure = "TimelineRunFailedException: 1 step(s) did not complete" };
+
+        store.Dispatch(MainActions.IngestBatch, Batch(Init("s1", "First"), RunEnded("s1", DebugLifecycleState.Error), Finished("s1", failed)));
+
+        Assert.Equal(failed, store.GetValue(state => state.Runs.All)[0].Judgement);
+        Assert.Equal(failed, store.GetValue(state => state.Board.ActiveRun).Judgement);
+    }
+
+    [Fact]
+    public void ARunWhoseOwnEndHasArrivedButNotItsFinishIsBeingJudged()
+    {
+        StateStore<MainState> store = CreateStore();
+
+        store.Dispatch(MainActions.IngestBatch, Batch(Init("s1", "First"), RunEnded("s1", DebugLifecycleState.Complete)));
+
+        RunSummary run = store.GetValue(state => state.Runs.All)[0];
+        Assert.Equal(RunHealth.Judging, run.Health);
+        Assert.Equal(RunVerdict.Judging, RunTally.Of(store.GetValue(state => state.Board.ActiveRun)).Verdict);
+    }
+
+    [Fact]
     public void SelectingADifferentRunClearsTheBoard()
     {
         // The new run's graph is rebuilt by whoever owns its source. Leaving the old contents up
@@ -302,7 +328,19 @@ public class MainReducerTests : IDisposable
         StepId = 0
     });
 
-    private static DebugEnvelope Finished(string sessionId) => Wrap(new PipeTimelineRunFinishedSignal { SessionId = sessionId });
+    private static DebugEnvelope Finished(string sessionId, DebugRunJudgement? judgement = null) => Wrap(new PipeTimelineRunFinishedSignal
+    {
+        SessionId = sessionId,
+        Judgement = judgement ?? new DebugRunJudgement { Outcome = DebugJudgementOutcome.Held }
+    });
+
+    private static DebugEnvelope RunEnded(string sessionId, DebugLifecycleState state) => Wrap(new PipeEntityTransitionSignal
+    {
+        SessionId = sessionId,
+        EntityKind = DebugEntityKind.Run,
+        State = state,
+        PreviousState = DebugLifecycleState.Running
+    });
 
     private static DebugStepState Step(string name) => new()
     {

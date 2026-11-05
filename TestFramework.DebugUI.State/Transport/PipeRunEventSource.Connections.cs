@@ -79,6 +79,15 @@ public sealed partial class PipeRunEventSource
                 "A connection on the debug pipe sent nothing and was closed.",
                 $"It said nothing for {FirstFrameDeadline.TotalSeconds:0} s after connecting. A test host that hangs right after connecting is the usual cause.");
         }
+        else if (first is null && framing.EndedInFailure && reportedFirstFrameFailures.TryAdd(framing.EndReason, 0))
+        {
+            // Its first frame could not be read - most often a test host built against another protocol version,
+            // whose every frame this build refuses. Without saying so its run simply never appears.
+            Report(
+                FeedSeverity.Error,
+                "A test run connected, but what it sent could not be read.",
+                framing.EndReason);
+        }
 
         return first;
     }
@@ -199,9 +208,7 @@ public sealed partial class PipeRunEventSource
     /// </remarks>
     private PipeSession? Attach(string sessionId, NamedPipeServerStream server, PipeFrameStream framing)
     {
-        // A run that already finished, being added to: the checks made on it once its test had it back. Its
-        // connection closing is the end of that addition, not a run going away halfway.
-        PipeSession session = new(sessionId, server, framing) { SawFinish = finishedRuns.Finished(sessionId) };
+        PipeSession session = new(sessionId, server, framing);
 
         while (!sessions.TryAdd(sessionId, session))
         {
@@ -242,11 +249,10 @@ public sealed partial class PipeRunEventSource
 
         SessionEnded?.Invoke(new SessionEnded { SessionId = session.SessionId, Finished = session.SawFinish });
 
+        // The finish is the last thing a run sends - every assertion on it comes first - so a connection that
+        // carried one has nothing more to say, and closing it is the ordinary end.
         if (session.SawFinish)
-        {
-            finishedRuns.Remember(session.SessionId);
             return;
-        }
 
         // The producer went away without finishing. That is what a killed or crashed test host looks
         // like from here, and it is worth saying: the run is on screen and simply stops, which is

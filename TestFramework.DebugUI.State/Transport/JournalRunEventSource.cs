@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using TestFramework.Core.Debugger;
 using TestFramework.DebugUI.State.Runs;
 using TestFramework.DebugUI.State.Shell.Feed;
@@ -48,6 +49,8 @@ public sealed class JournalRunEventSource : IRunEventSource
         }
 
         int damagedLines = 0;
+        int readLines = 0;
+        int? otherVersion = null;
 
         foreach (string line in ReadLines(journalPath))
         {
@@ -56,10 +59,23 @@ public sealed class JournalRunEventSource : IRunEventSource
             if (envelope is null)
             {
                 damagedLines++;
+                otherVersion ??= OtherProtocolVersionOf(line);
                 continue;
             }
 
+            readLines++;
             EnvelopeReceived?.Invoke(envelope);
+        }
+
+        if (readLines == 0 && otherVersion is int version)
+        {
+            // Opened by path rather than from the list, which leaves such recordings out: a whole file this build
+            // refuses. Said as what it is, so it does not read as a run that did nothing.
+            Report(
+                FeedSeverity.Error,
+                "The recorded run was made by another build and cannot be shown.",
+                $"It was recorded with debug protocol v{version}; this build reads v{DebugProtocol.Version}. The recording is untouched at {journalPath}.");
+            return;
         }
 
         if (damagedLines > 0)
@@ -296,6 +312,27 @@ public sealed class JournalRunEventSource : IRunEventSource
         {
             if (line.Length > 0)
                 yield return line;
+        }
+    }
+
+    /// <summary>
+    /// The protocol version a refused line says it was written in, when that is not this build's; null otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Read from the envelope's own version field, without decoding the rest: the codec refuses another version
+    /// outright, and a torn line has no version to read at all.
+    /// </remarks>
+    private static int? OtherProtocolVersionOf(string line)
+    {
+        try
+        {
+            return JObject.Parse(line).Value<int?>(nameof(DebugEnvelope.V)) is int version && version != DebugProtocol.Version
+                ? version
+                : null;
+        }
+        catch (Exception exception) when (exception is JsonException or FormatException or InvalidCastException or OverflowException)
+        {
+            return null;
         }
     }
 

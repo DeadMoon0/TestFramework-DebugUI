@@ -215,17 +215,19 @@ public static class RunBaselineSelector
     /// </summary>
     /// <remarks>
     /// <para>
-    /// It reached its finish, and nothing in it failed — no errored step, no failed assertion. That is
-    /// the strongest statement the debugger can make about a run, and it is the bar.
+    /// It reached its finish, its test judged it held, and nothing in it failed — no errored step, no
+    /// failed assertion. That is the strongest statement the debugger can make about a run, and it is the bar.
     /// </para>
     /// <para>
-    /// Deliberately <em>not</em> the same as <see cref="RunHealth.Passed"/>, which also demands that
-    /// the run asserted something. That extra condition is right for the run list, where claiming a run
-    /// passed when it proved nothing would flatter it. It is wrong here, because <b>assertions
-    /// frequently live outside the timeline</b>: a test whose checks are <c>Assert.Equal</c> calls in
-    /// the test method is invisible to the framework, and every one of this repository's own value
-    /// samples is written that way. Requiring assertions would treat the absence of information as
-    /// evidence of failure and deny a baseline to a large class of tests that pass perfectly well.
+    /// Deliberately <em>not</em> the same as <see cref="RunHealth.Passed"/>, which is the verdict alone. A
+    /// run that failed on purpose passes its test, but its values are those of a run that broke, and a
+    /// baseline from it would badge every value of the next clean run as changed.
+    /// </para>
+    /// <para>
+    /// No particular assertion is demanded beyond the verdict: <b>assertions frequently live outside the
+    /// framework's own checks</b> — <c>Assert.Equal</c> calls in the callback handed to <c>RunAsync</c>
+    /// are invisible to it except through the judgement. Requiring framework assertions would treat the
+    /// absence of information as evidence of failure.
     /// </para>
     /// <para>
     /// The cost of being wrong runs the other way too, and is smaller: a baseline from a run that
@@ -239,7 +241,7 @@ public static class RunBaselineSelector
 
         RunTally tally = RunTally.Of(graph);
 
-        return tally.IsFinished && tally.IsValid;
+        return tally.IsFinished && tally.Verdict == RunVerdict.Held && tally.IsValid;
     }
 
     /// <summary>Folds a recorded run's signals into a graph, without touching any store.</summary>

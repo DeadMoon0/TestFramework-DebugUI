@@ -123,13 +123,18 @@ public static class RunTree
     /// of them — and giving each of those a card is what turns a page into a wall.
     /// </para>
     /// <para>
-    /// Unproven counts. A run that finished without asserting anything did not fail, but it did not
-    /// prove anything either, and it is exactly the case a reader would otherwise never think to look
-    /// for.
+    /// Not judged counts. A run that threw before its assertions ran did not fail an assertion, but the test
+    /// never got to say anything about it either, and it is exactly the case a reader would otherwise never
+    /// think to look for.
     /// </para>
     /// </remarks>
     public static bool NeedsAttention(RunHealth health)
-        => health is RunHealth.Waiting or RunHealth.Running or RunHealth.Failed or RunHealth.Aborted or RunHealth.Unproven;
+        => health is RunHealth.Waiting
+            or RunHealth.Running
+            or RunHealth.Judging
+            or RunHealth.Failed
+            or RunHealth.Aborted
+            or RunHealth.NotJudged;
 
     /// <summary>
     /// The part of a qualified class name worth showing.
@@ -167,9 +172,10 @@ public static class RunTree
         [
             RunHealth.Waiting,
             RunHealth.Running,
+            RunHealth.Judging,
             RunHealth.Failed,
             RunHealth.Aborted,
-            RunHealth.Unproven,
+            RunHealth.NotJudged,
             RunHealth.Passed,
             RunHealth.Unknown
         ];

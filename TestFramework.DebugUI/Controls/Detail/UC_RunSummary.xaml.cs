@@ -103,21 +103,21 @@ public partial class UC_RunSummary : UserControl, IDisposable
     {
         tally = counted;
 
-        bool decided = tally.IsFinished || tally.Failed > 0;
-
-        tbVerdict.Text = !decided ? "Still running" : tally.IsValid ? "Valid" : "Not valid";
-
-        // A run nobody checked is reported as unproven rather than as a pass. Calling it valid
-        // because nothing threw is the most flattering reading of the evidence, not the honest one.
-        tbVerdictWhy.Text = Why(tally, decided);
+        // The verdict is the test's, carried by the run's finish signal - never a reading of the counts below
+        // it. A run that failed on purpose has failed steps and is valid; the counts explain, they do not decide.
+        tbVerdict.Text = Headline(tally.Verdict);
+        tbVerdictWhy.Text = Why(tally);
 
         // The verdict's own colour, quieter - derived rather than named, so a theme that retunes what
         // "failed" looks like cannot leave the wash behind it saying the old thing.
         bVerdict.Background = ThemeFollow.Wash(
-            !decided ? ThemeKeys.Accent
-            : !tally.IsValid ? ThemeKeys.StateError
-            : tally.HasAssertions ? ThemeKeys.StateComplete
-            : ThemeKeys.StateTimeout,
+            tally.Verdict switch
+            {
+                RunVerdict.Held => ThemeKeys.StateComplete,
+                RunVerdict.Failed => ThemeKeys.StateError,
+                RunVerdict.NotJudged => ThemeKeys.StateTimeout,
+                _ => ThemeKeys.Accent
+            },
             VerdictWash);
 
         tbCounts.Text = Counts(tally, recorded);
@@ -125,23 +125,61 @@ public partial class UC_RunSummary : UserControl, IDisposable
         ShowFailures(tally);
     }
 
-    private static string Why(RunTally tally, bool decided)
+    /// <summary>The verdict in the word the page leads with.</summary>
+    internal static string Headline(RunVerdict verdict) => verdict switch
     {
-        if (!decided)
-            return $"{tally.Outstanding} of {tally.Steps} steps still to finish.";
+        RunVerdict.Running => "Still running",
+        RunVerdict.Judging => "Judging…",
+        RunVerdict.Held => "Valid",
+        RunVerdict.Failed => "Not valid",
+        _ => "Not judged"
+    };
 
+    /// <summary>Why the verdict is what it is, in a sentence or two under it.</summary>
+    internal static string Why(RunTally tally)
+    {
+        switch (tally.Verdict)
+        {
+            case RunVerdict.Running:
+                return $"{tally.Outstanding} of {tally.Steps} steps still to finish.";
+
+            case RunVerdict.Judging:
+                return "The run is over; the test's assertions on it are still being made.";
+
+            case RunVerdict.NotJudged:
+                return "The run threw before its assertions could run, so the test never judged it.";
+
+            case RunVerdict.Failed:
+                // What the assertions threw is the reason, in the test's own words. The counts follow it, because a
+                // failed step is usually why the assertion did not hold.
+                string failure = string.IsNullOrWhiteSpace(tally.Judgement?.Failure)
+                    ? "The test's assertions did not hold."
+                    : tally.Judgement!.Failure!;
+
+                return Breakdown(tally) is { } breakdown ? $"{failure}\n{breakdown}." : failure;
+
+            default:
+                // Held. Failed steps or broken checks here were what the test asked for - a run expected not to
+                // complete - and saying so stops a red step on the board from reading as a contradiction.
+                return Breakdown(tally) is { } expected
+                    ? $"The test's assertions held. {expected} — as the test expected."
+                    : $"Every step passed and all {tally.AssertionsPassed} assertion(s) held.";
+        }
+    }
+
+    /// <summary>What went wrong in the run itself, when anything did; null for a run that went cleanly.</summary>
+    private static string? Breakdown(RunTally tally)
+    {
         if (tally.Failed > 0 && tally.AssertionsFailed > 0)
-            return $"{tally.Failed} step(s) failed and {tally.AssertionsFailed} assertion(s) did not hold.";
+            return $"{tally.Failed} step(s) failed and {tally.AssertionsFailed} assertion(s) did not hold";
 
         if (tally.Failed > 0)
-            return $"{tally.Failed} of {tally.Steps} steps failed.";
+            return $"{tally.Failed} of {tally.Steps} steps failed";
 
         if (tally.AssertionsFailed > 0)
-            return $"Every step passed, but {tally.AssertionsFailed} assertion(s) did not hold.";
+            return $"Every step passed, but {tally.AssertionsFailed} assertion(s) did not hold";
 
-        return tally.HasAssertions
-            ? $"Every step passed and all {tally.AssertionsPassed} assertion(s) held."
-            : "Every step passed, but the run asserted nothing — so nothing was actually proven.";
+        return null;
     }
 
     private static string Counts(RunTally tally, long? recorded)

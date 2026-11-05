@@ -65,15 +65,62 @@ public sealed class RunTallyTests
     }
 
     [Fact]
-    public void ARunThatAssertedNothingIsNotClaimedToBeProven()
+    public void ARunThatFailedOnPurposeIsJudgedHeld()
     {
-        RunTally tally = RunTally.Of(Run(Step(0, DebugLifecycleState.Complete)));
+        // The test expected the run not to complete, and it did not: a failed step, and a passing test.
+        RunTally tally = RunTally.Of(Judged(Run(Step(0, DebugLifecycleState.Error)), DebugLifecycleState.Error, Held));
+
+        Assert.Equal(1, tally.Failed);
+        Assert.Equal(RunVerdict.Held, tally.Verdict);
+    }
+
+    [Fact]
+    public void ARunWhoseAssertionsFailedIsJudgedFailedWithWhatTheyThrew()
+    {
+        // Every step passed; the test's own assertion on the result did not hold. The counts cannot see that.
+        DebugRunJudgement failed = new() { Outcome = DebugJudgementOutcome.Failed, Failure = "XunitException: Assert.Equal() Failure" };
+
+        RunTally tally = RunTally.Of(Judged(Run(Step(0, DebugLifecycleState.Complete)), DebugLifecycleState.Complete, failed));
 
         Assert.True(tally.IsValid);
+        Assert.Equal(RunVerdict.Failed, tally.Verdict);
+        Assert.Equal("XunitException: Assert.Equal() Failure", tally.Judgement?.Failure);
+    }
 
-        // Nothing broke, but nothing was checked either — and the page has to be able to say so
-        // rather than showing a pass that means less than it looks like.
-        Assert.False(tally.HasAssertions);
+    [Fact]
+    public void ARunThatThrewBeforeItsAssertionsIsNotJudged()
+    {
+        RunTally tally = RunTally.Of(Judged(Run(Step(0, DebugLifecycleState.Error)), DebugLifecycleState.Error, DebugRunJudgement.NotJudged));
+
+        Assert.Equal(RunVerdict.NotJudged, tally.Verdict);
+    }
+
+    [Fact]
+    public void ARunStillExecutingHasNoVerdictEvenWithAFailedStep()
+    {
+        RunGraph graph = Run(Step(0, DebugLifecycleState.Error)) with { Lifecycle = DebugLifecycleState.Running };
+
+        Assert.Equal(RunVerdict.Running, RunTally.Of(graph).Verdict);
+    }
+
+    [Fact]
+    public void ARunOverButNotYetFinishedIsBeingJudged()
+    {
+        // Between the run's own end and its finish signal the test's assertions are running; any verdict shown
+        // there would be a guess that a run failing on purpose gets wrong.
+        RunGraph graph = Run(Step(0, DebugLifecycleState.Error)) with { Lifecycle = DebugLifecycleState.Error };
+
+        Assert.Equal(RunVerdict.Judging, RunTally.Of(graph).Verdict);
+    }
+
+    [Fact]
+    public void TheVerdictArrivingChangesTheTally()
+    {
+        // The summary page redraws on a change of tally; one that compared equal across the verdict would leave
+        // the page saying "judging" for good.
+        RunGraph over = Run(Step(0, DebugLifecycleState.Complete)) with { Lifecycle = DebugLifecycleState.Complete };
+
+        Assert.NotEqual(RunTally.Of(over), RunTally.Of(Judged(over, DebugLifecycleState.Complete, Held)));
     }
 
     [Fact]
@@ -120,6 +167,12 @@ public sealed class RunTallyTests
         Assert.Equal(RunTally.Of(graph), RunTally.Of(graph));
         Assert.NotEqual(RunTally.Of(graph), RunTally.Of(Run(Step(0, DebugLifecycleState.Complete))));
     }
+
+    private static readonly DebugRunJudgement Held = new() { Outcome = DebugJudgementOutcome.Held };
+
+    /// <summary>A run that reached its own end and then its finish, with the verdict the finish carried.</summary>
+    private static RunGraph Judged(RunGraph graph, DebugLifecycleState runEnd, DebugRunJudgement judgement)
+        => RunProjection.ApplyRunFinished(graph with { Lifecycle = runEnd }, new PipeTimelineRunFinishedSignal { SessionId = "s", Judgement = judgement });
 
     private static RunGraph Run(params StepNode[] steps)
         => new() { Stages = [new StageNode { Name = "Main", Steps = [.. steps] }] };

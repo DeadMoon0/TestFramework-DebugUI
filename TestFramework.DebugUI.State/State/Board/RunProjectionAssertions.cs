@@ -38,7 +38,12 @@ public static partial class RunProjection
             TargetKind = entry.TargetKind,
             Succeeded = entry.Succeeded,
             Actual = ValueDescription.From(entry.Actual),
-            Scope = entry.AssertionScope
+            Scope = entry.AssertionScope,
+            Phase = entry.Phase,
+
+            // Only an AfterStep check names a step. Dropped for any other phase, so a stray label cannot pull a
+            // check on the finished run onto the board beside a step.
+            AfterStep = entry.Phase == DebugAssertionPhase.AfterStep && !string.IsNullOrWhiteSpace(entry.AfterStep) ? entry.AfterStep : null
         };
 
         // Appending is not idempotent on its own, and a replayed journal redelivers every assertion.

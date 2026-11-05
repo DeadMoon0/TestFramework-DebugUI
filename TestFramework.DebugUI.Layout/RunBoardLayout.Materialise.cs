@@ -178,8 +178,9 @@ public static partial class RunBoardLayout
 
         private IEnumerable<LayoutNode> BuildStageBands()
         {
-            // The checks are banded like any stage, below the stages the run executed; what tells them apart is
-            // how the view colours a band that is about the run's checks.
+            // The checks on the finished run are banded like any stage, below the stages the run executed; what tells
+            // them apart is how the view colours a band that is about the run's checks. A check made after a step sits
+            // in that step's stage, and is banded with it.
             foreach (IGrouping<string, Row> stage in rows
                          .GroupBy(row => row.StageName, StringComparer.Ordinal))
             {
@@ -188,7 +189,7 @@ public static partial class RunBoardLayout
                 foreach (Row row in stage)
                 {
                     foreach (StepNode step in row.Steps)
-                        members.Add(steps[new StepKey(row.StageName, step.StepId)].ToNode(measurements));
+                        members.Add(steps[KeyOf(row, step)].ToNode(measurements));
                 }
 
                 if (members.Count == 0)
@@ -201,13 +202,18 @@ public static partial class RunBoardLayout
 
                 bool isAssertions = string.Equals(stage.Key, RunChecks.StageName, StringComparison.Ordinal);
 
+                // The band's own checks only: one under a step is counted where it is drawn, not here.
+                RunCheck[] banded = isAssertions
+                    ? [.. stage.SelectMany(row => row.Steps).Select(card => checks[card.StepId])]
+                    : [];
+
                 yield return new LayoutNode
                 {
                     Id = "stage:" + stage.Key,
                     Kind = LayoutNodeKind.Stage,
                     StageName = stage.Key,
-                    IsSatisfied = !isAssertions || checks.All(check => check.Held),
-                    Detail = isAssertions ? $"{checks.Count(check => check.Held)} of {checks.Count} held" : null,
+                    IsSatisfied = !isAssertions || banded.All(check => check.Held),
+                    Detail = isAssertions ? $"{banded.Count(check => check.Held)} of {banded.Length} held" : null,
                     X = left,
                     Y = top,
                     Width = right - left,

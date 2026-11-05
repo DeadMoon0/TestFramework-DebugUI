@@ -8,6 +8,7 @@ using TestFramework.Core.Logging;
 using TestFramework.Core.Steps;
 using TestFramework.Core.Steps.Options;
 using TestFramework.Core.Timelines;
+using TestFramework.Core.Timelines.Assertions;
 using TestFramework.Core.Variables;
 using TestFramework.DebugUI.State.Board;
 
@@ -92,6 +93,52 @@ public sealed class RealRunLayoutTests
             Assert.True(above.Bottom <= below.Y, $"Stage bands '{above.StageName}' and '{below.StageName}' overlap.");
     }
 
+    [Fact]
+    public async Task ARealRunsChecksAreDrawnWhereTheyWereMade()
+    {
+        // The check after a step is part of how the run went, and sits under that step in its stage; the checks on
+        // the finished run - the test's own and the completion check Core always adds - are the assertions stage.
+        StructureRecordingDebugger debugger = new();
+
+        Timeline timeline = Timeline.Create()
+            .Trigger(new ProducingStep())
+            .Label("produce")
+            .Trigger(new ConsumingStep())
+            .Label("consume")
+            .Build();
+
+        await timeline.SetupRun(new DebuggerServiceProvider(debugger))
+            .AssertAfterStep("produce", view => view.Variable<int>("answer").Should().Be(42))
+            .RunAsync(run => run.Variable<int>("answer").Should().Be(42));
+
+        RunGraph graph = RunProjection.ApplyInit(new PipeInitTimelineRunSignal
+        {
+            SessionId = "session",
+            Name = "run",
+            ProjectPath = "project.csproj",
+            RunStructure = debugger.Structure ?? throw new InvalidOperationException("The run reported no structure.")
+        });
+
+        foreach (DebugAssertionEntry entry in debugger.Assertions)
+            graph = RunProjection.ApplyAssertion(graph, new PipeAssertionSignal { SessionId = "session", Entry = entry });
+
+        LayoutResult board = RunBoardLayout.Compute(graph);
+
+        LayoutNode producer = board.Nodes.Single(node => node.Kind == LayoutNodeKind.Step && node.Id.EndsWith(ProducerStepSuffix(graph), StringComparison.Ordinal));
+        LayoutNode consumer = board.Nodes.Single(node => node.Kind == LayoutNodeKind.Step && node.Id != producer.Id && node.StageName == producer.StageName);
+        LayoutNode[] cards = [.. board.Nodes.Where(node => node.Kind == LayoutNodeKind.Assertion)];
+
+        LayoutNode afterStep = Assert.Single(cards, card => card.StageName == producer.StageName);
+        Assert.True(afterStep.Y > producer.Bottom && afterStep.Bottom < consumer.Y, "The check after a step should sit between that step and the next layer.");
+
+        LayoutNode[] afterRun = [.. cards.Where(card => card.StageName == RunChecks.StageName)];
+        Assert.Equal(2, afterRun.Length);
+        Assert.Contains(afterRun, card => card.Title == "RanToCompletion");
+        Assert.All(afterRun, card => Assert.True(card.Y > consumer.Bottom));
+
+        Assert.Equal(DebugJudgementOutcome.Held, debugger.Judgement?.Outcome);
+    }
+
     private static string ProducerStepSuffix(RunGraph graph)
     {
         StageNode stage = graph.Stages.Single(candidate => candidate.Steps.Any(step => step.DisplayName == "produce"));
@@ -126,9 +173,22 @@ public sealed class RealRunLayoutTests
 
         public Task SignalLogEntryAsync(string sessionId, DebugLogEntry entry) => Task.CompletedTask;
 
-        public Task SignalAssertionAsync(string sessionId, DebugAssertionEntry entry) => Task.CompletedTask;
+        /// <summary>Every assertion the run reported, in order. Written by the run's single queue consumer.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<DebugAssertionEntry> Assertions { get; } = new();
 
-        public Task SignalTimelineRunFinishedAsync(string sessionId) => Task.CompletedTask;
+        public DebugRunJudgement? Judgement { get; private set; }
+
+        public Task SignalAssertionAsync(string sessionId, DebugAssertionEntry entry)
+        {
+            Assertions.Enqueue(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task SignalTimelineRunFinishedAsync(string sessionId, DebugRunJudgement judgement)
+        {
+            Judgement = judgement;
+            return Task.CompletedTask;
+        }
 
         public Task SignalAndWaitBreakpointHitAsync(string sessionId, string stage, int stepId) => Task.CompletedTask;
     }

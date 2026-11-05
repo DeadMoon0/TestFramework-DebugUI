@@ -189,13 +189,26 @@ public sealed class PipeRoutingTests
     /// <remarks>
     /// The assertions are here rather than in a case of their own so the invariants above cover the
     /// verdict's pipes too. They are the pipes most able to cross something: they come from anywhere
-    /// on the board and all arrive at one box.
+    /// on the board and all arrive at one box. Two of them are checks after a step, so a row of cards
+    /// sits between two layers of the Main stage and every pipe between those layers has to pass it.
     /// </remarks>
-    private static RunGraph Busy() => GraphBuilder.Asserting(
-        Executed(),
-        ("row", true),
-        ("count", true),
-        ("session", false));
+    private static RunGraph Busy()
+    {
+        RunGraph run = GraphBuilder.Asserting(
+            Executed(),
+            ("row", true),
+            ("count", true),
+            ("session", false));
+
+        return run with
+        {
+            Assertions = run.Assertions.AddRange(
+            [
+                new AssertionNode { Target = "count", AssertionName = "Be", Succeeded = true, Phase = DebugAssertionPhase.AfterStep, AfterStep = "fetch" },
+                new AssertionNode { Target = "session", AssertionName = "Exist", Succeeded = true, Phase = DebugAssertionPhase.AfterStep, AfterStep = "fetch" }
+            ])
+        };
+    }
 
     private static RunGraph Executed() => GraphBuilder.Run(
         GraphBuilder.Stage(
@@ -204,7 +217,7 @@ public sealed class PipeRoutingTests
             GraphBuilder.Step(1, layer: 1, inputs: ["config"], outputs: ["session"])),
         GraphBuilder.Stage(
             "Main",
-            GraphBuilder.Step(0, layer: 0, inputs: ["session"], outputs: ["row", "count"], artifacts: ["row"]),
+            GraphBuilder.Step(0, layer: 0, label: "fetch", inputs: ["session"], outputs: ["row", "count"], artifacts: ["row"]),
             GraphBuilder.Step(1, layer: 1, inputs: ["row"], artifacts: ["row"]),
             GraphBuilder.Step(2, layer: 1, inputs: ["count"]),
             GraphBuilder.Step(3, layer: 2, inputs: ["token", "client", "count"])),

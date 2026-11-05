@@ -131,6 +131,42 @@ public class JournalRunEventSourceTests(JournalFixture fixture)
     }
 
     [Fact]
+    public async Task ARecordingFromAnotherProtocolVersionOpenedByPathSaysSo()
+    {
+        // The list leaves such a recording out, but one can still be opened by path. Every line of it is refused,
+        // and without saying why that is a run that opens empty - which reads as a run that did nothing.
+        await RunTimelineAsync("older");
+
+        AvailableRun run = JournalRunEventSource.ListRuns(RunsDirectory)[0];
+        string older = Path.Combine(fixture.Root, $"older-{Guid.NewGuid():N}.ndjson");
+
+        File.WriteAllLines(older, File.ReadAllLines(run.JournalPath)
+            .Where(line => line.Length > 0)
+            .Select(line =>
+            {
+                Newtonsoft.Json.Linq.JObject envelope = Newtonsoft.Json.Linq.JObject.Parse(line);
+                envelope[nameof(DebugEnvelope.V)] = DebugProtocol.Version - 1;
+                return envelope.ToString(Newtonsoft.Json.Formatting.None);
+            }));
+
+        int raised = 0;
+        System.Collections.Generic.List<TestFramework.DebugUI.State.Shell.Feed.FeedEntry> notices = [];
+
+        JournalRunEventSource source = new(older);
+        source.EnvelopeReceived += _ => raised++;
+        source.Notice += notices.Add;
+        source.Start();
+
+        Assert.Equal(0, raised);
+
+        TestFramework.DebugUI.State.Shell.Feed.FeedEntry notice = Assert.Single(notices);
+        Assert.Equal(TestFramework.DebugUI.State.Shell.Feed.FeedSeverity.Error, notice.Severity);
+        Assert.Contains("another build", notice.Title, StringComparison.Ordinal);
+        Assert.Contains($"v{DebugProtocol.Version - 1}", notice.Detail, StringComparison.Ordinal);
+        Assert.Contains($"v{DebugProtocol.Version}", notice.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ListingAnAbsentDirectoryIsEmptyRatherThanAnError()
     {
         // What a machine that has never run a test looks like.
@@ -163,6 +199,19 @@ public class JournalRunEventSourceTests(JournalFixture fixture)
             .Build();
 
         await timeline.SetupRun().RunAsync();
+    }
+
+    [Fact]
+    public async Task AReplayedRunCarriesItsVerdict()
+    {
+        // The list's verdict on a recorded run comes from its journal's last line, once it is opened.
+        await RunTimelineAsync("verdict");
+
+        AvailableRun run = JournalRunEventSource.ListRuns(RunsDirectory)[0];
+        RunGraph replayed = TestFramework.DebugUI.State.Board.Comparison.RunBaselineSelector.Replay(JournalRunEventSource.ReadEnvelopes(run.JournalPath));
+
+        Assert.Equal(DebugJudgementOutcome.Held, replayed.Judgement?.Outcome);
+        Assert.Contains(replayed.Assertions, assertion => assertion.AssertionName == "RanToCompletion" && assertion.Phase == DebugAssertionPhase.AfterRun);
     }
 
     private sealed class NoopStep : Step<EmptyStepResultContext>

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TestFramework.Core.Steps.Options;
 using TestFramework.Core.Timelines;
+using TestFramework.Core.Timelines.Assertions;
 using TestFramework.Core.Variables;
 using TestFramework.Simple;
 using Xunit.Abstractions;
@@ -175,12 +176,6 @@ public sealed class StressTimelineTests(ITestOutputHelper outputHelper)
             .WithTimeout(Var.Ref<TimeSpan>("patience"))
             .ExpectExceptions(typeof(TaskCanceledException), typeof(OperationCanceledException), typeof(TimeoutException))
 
-            // ---------------------------------------------------------------- checks that hold
-            .AssertVariable(Var.Ref<string>("environment"), environment => environment == "staging-eu-west-1")
-            .AssertVariable(Var.Ref<int>("build"), build => build > 20_260_000)
-            .AssertVariable(Var.Ref<string>("label"), label => label!.Contains("under load", StringComparison.Ordinal))
-            .AssertVariable(Var.Ref<string[]>("orders"), orders => orders!.Length == 40)
-
             // ---------------------------------------------------------------- a second wide layer, quieter
             .ForEach(Enumerable.Range(1, 6).Select(index => $"region-{index}").ToArray(), "region", loop =>
             {
@@ -210,15 +205,24 @@ public sealed class StressTimelineTests(ITestOutputHelper outputHelper)
 
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(outputHelper.WriteLine).RunAsync();
+        // The last step is meant to break, so that the window has a failure to show. Asserted as the throw the
+        // framework actually makes rather than a flag, which is how the other failing sample here reads too.
+        await Assert.ThrowsAsync<TestFramework.Core.Exceptions.TimelineRunFailedException>(() => timeline.SetupRun(outputHelper.WriteLine)
+
+            // ------------------------------------------------------------ checks that hold, under the step they follow
+            .AssertAfterStep("call the flaky gateway", view =>
+            {
+                view.Variable<string>("environment").Should().Be("staging-eu-west-1");
+                view.Variable<int>("build").Should().Match(build => build > 20_260_000);
+                view.Variable<string>("label").Should().Match(label => label!.Contains("under load", StringComparison.Ordinal));
+                view.Variable<string[]>("orders").Should().Match(orders => orders!.Length == 40);
+            })
+            .RunAsync());
 
         // The only claims worth making: the load was applied, and the run got where it was going. Anything more
         // would be a statement about the framework that a smaller sample already makes more clearly.
         Assert.Equal(FanOut, visited.Distinct().Count());
         Assert.Equal(3, flakyAttempts);
-        // The last step is meant to break, so that the window has a failure to show. Asserted as the throw the
-        // framework actually makes rather than a flag, which is how the other failing sample here reads too.
-        Assert.Throws<TestFramework.Core.Exceptions.TimelineRunFailedException>(run.EnsureRanToCompletion);
     }
 
     /// <summary>

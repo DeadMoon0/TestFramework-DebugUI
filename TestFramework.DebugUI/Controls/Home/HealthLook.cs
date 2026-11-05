@@ -7,13 +7,14 @@ namespace TestFramework.DebugUI.Controls.Home;
 /// What each verdict looks like and is called.
 /// </summary>
 /// <remarks>
-/// One table, because three surfaces show the same verdicts: the rail's health edge, a card's badge and
-/// a row's edge. Written out separately they had already begun to differ — the rail called an aborted run
-/// red without saying so while the card spelled it "ABORTED" — and a colour that means one thing in the
-/// rail and another in the list is worse than no colour at all.
+/// One table, because several surfaces show the same verdicts: the rail's health edge, a card's badge, a
+/// row's edge and the tray's notice. Written out separately they had already begun to differ — the rail called
+/// an aborted run red without saying so while the card spelled it "ABORTED" — and a colour that means one thing
+/// in the rail and another in the list is worse than no colour at all.
 ///
-/// Amber for a run that passed without asserting anything: it did not fail, but it did not prove anything
-/// either, and a wall of green for runs that checked nothing would be a comfortable lie.
+/// Amber for a run the test never judged: it did not fail an assertion, but nothing was ever asked of it either,
+/// and green for it would be a comfortable lie. A run being judged keeps the running colour - it is still in
+/// progress, only its verdict is outstanding.
 /// </remarks>
 internal static class HealthLook
 {
@@ -21,9 +22,10 @@ internal static class HealthLook
     internal static string BrushKey(RunHealth health) => health switch
     {
         RunHealth.Running => ThemeKeys.StateRunning,
+        RunHealth.Judging => ThemeKeys.StateRunning,
         RunHealth.Waiting => ThemeKeys.StatePaused,
         RunHealth.Passed => ThemeKeys.StateComplete,
-        RunHealth.Unproven => ThemeKeys.StateTimeout,
+        RunHealth.NotJudged => ThemeKeys.StateTimeout,
         RunHealth.Failed => ThemeKeys.StateError,
         RunHealth.Aborted => ThemeKeys.StateError,
         _ => ThemeKeys.StateNotRun
@@ -33,9 +35,10 @@ internal static class HealthLook
     internal static string Label(RunHealth health) => health switch
     {
         RunHealth.Running => "RUNNING",
+        RunHealth.Judging => "JUDGING",
         RunHealth.Waiting => "PAUSED",
         RunHealth.Passed => "PASSED",
-        RunHealth.Unproven => "UNPROVEN",
+        RunHealth.NotJudged => "NOT JUDGED",
         RunHealth.Failed => "FAILED",
         RunHealth.Aborted => "ABORTED",
         _ => "NOT OPENED"

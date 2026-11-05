@@ -154,7 +154,7 @@ internal sealed class WatchModeController
 
         Notify(
             failed ? "A test run needs looking at" : "A test run finished",
-            $"{notice.Test} - {notice.Health.ToString().ToLowerInvariant()}",
+            $"{notice.Test} - {Controls.Home.HealthLook.Label(notice.Health).ToLowerInvariant()}",
             failed ? TrayIcon.Level.Warning : TrayIcon.Level.Information);
 
         pendingRun = notice.SessionId;

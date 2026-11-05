@@ -39,7 +39,7 @@ public static class LogLines
 
     /// <summary>Which brush the severity is drawn in.</summary>
     /// <remarks>
-    /// The lifecycle colours, so a warning in the log is the same amber as an unproven step and a failure the
+    /// The lifecycle colours, so a warning in the log is the same amber as a timed-out step and a failure the
     /// same red as a broken one. Information is faint: it is the ordinary case, and colouring it would leave a
     /// log of forty ordinary lines looking like forty things to look at.
     /// </remarks>

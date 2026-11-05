@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Reactive.Concurrency;
 using Axiom.State;
 using TestFramework.Core.Artifacts;
 using TestFramework.Core.Debugger;
@@ -14,77 +13,86 @@ using TestFramework.DebugUI.State.Settings;
 namespace TestFramework.DebugUI.App.Tests;
 
 /// <summary>
-/// A finished run is announced as it stands once the checks its test made afterwards have arrived.
+/// A finished run is announced the moment it finishes, with the verdict its test gave it.
 /// </summary>
+/// <remarks>
+/// The finish signal is the last thing a run sends and carries the verdict, so there is nothing to wait for after it -
+/// and nothing to announce before it: a run whose assertions are still being made is not finished.
+/// </remarks>
 public sealed class WatchNotifierTests
 {
     [Fact]
-    public void ARunWhoseChecksFollowItsFinishIsAnnouncedAsPassed()
+    public void ARunWhoseTestHeldIsAnnouncedAsPassedAtOnce()
     {
-        string sessionId = "watch-" + Guid.NewGuid().ToString("N");
-        List<RunFinishedNotice> notices = [];
-
-        Wpf.Run(() =>
-        {
-            using StateStore<MainState> store = MainStore.Create().Build();
-            HistoricalScheduler clock = new();
-            using WatchNotifier notifier = new(store, clock) { IsHidden = true, Settings = new WatchSettings { NotifyOnFinish = true } };
-            notifier.Finished += notices.Add;
-
-            store.Dispatch(MainActions.IngestBatch, FinishedRun(sessionId));
-            store.Dispatch(MainActions.IngestBatch, [LateCheck(sessionId, seq: 6)]);
-
-            clock.AdvanceBy(WatchNotifier.SettleTime);
-        });
+        List<RunFinishedNotice> notices = Watch(FinishedRun(Session(), DebugLifecycleState.Complete, Held));
 
         RunFinishedNotice notice = Assert.Single(notices);
         Assert.Equal(RunHealth.Passed, notice.Health);
     }
 
     [Fact]
-    public void NothingIsAnnouncedBeforeTheSettleTimeIsOver()
+    public void ARunThatFailedOnPurposeIsAnnouncedAsPassed()
     {
-        string sessionId = "watch-" + Guid.NewGuid().ToString("N");
-        List<RunFinishedNotice> notices = [];
+        // The step broke and the run ended in Error, as the test wanted: its assertions held.
+        List<RunFinishedNotice> notices = Watch(FinishedRun(Session(), DebugLifecycleState.Error, Held));
 
-        Wpf.Run(() =>
-        {
-            using StateStore<MainState> store = MainStore.Create().Build();
-            HistoricalScheduler clock = new();
-            using WatchNotifier notifier = new(store, clock) { IsHidden = true, Settings = new WatchSettings { NotifyOnFinish = true } };
-            notifier.Finished += notices.Add;
+        Assert.Equal(RunHealth.Passed, Assert.Single(notices).Health);
+    }
 
-            store.Dispatch(MainActions.IngestBatch, FinishedRun(sessionId));
+    [Fact]
+    public void ARunWhoseAssertionsFailedIsAnnouncedAsFailed()
+    {
+        DebugRunJudgement failed = new() { Outcome = DebugJudgementOutcome.Failed, Failure = "TimelineRunFailedException: 1 step(s) did not complete" };
 
-            clock.AdvanceBy(WatchNotifier.SettleTime - TimeSpan.FromMilliseconds(1));
-        });
+        List<RunFinishedNotice> notices = Watch(FinishedRun(Session(), DebugLifecycleState.Error, failed), onlyFailures: true);
+
+        Assert.Equal(RunHealth.Failed, Assert.Single(notices).Health);
+    }
+
+    [Fact]
+    public void ARunNeverJudgedIsAnnouncedAsNotJudged()
+    {
+        List<RunFinishedNotice> notices = Watch(FinishedRun(Session(), DebugLifecycleState.Error, DebugRunJudgement.NotJudged), onlyFailures: true);
+
+        Assert.Equal(RunHealth.NotJudged, Assert.Single(notices).Health);
+    }
+
+    [Fact]
+    public void ARunBeingJudgedIsNotAnnouncedYet()
+    {
+        // The run's own end has arrived and its finish has not: its assertions are still being made.
+        ImmutableList<DebugEnvelope> run = FinishedRun(Session(), DebugLifecycleState.Complete, Held);
+
+        List<RunFinishedNotice> notices = Watch(run.RemoveAt(run.Count - 1));
 
         Assert.Empty(notices);
     }
 
-    [Fact]
-    public void ARunThatProvedNothingIsStillAnnouncedAsUnproven()
+    private static readonly DebugRunJudgement Held = new() { Outcome = DebugJudgementOutcome.Held };
+
+    private static string Session() => "watch-" + Guid.NewGuid().ToString("N");
+
+    private static List<RunFinishedNotice> Watch(ImmutableList<DebugEnvelope> envelopes, bool onlyFailures = false)
     {
-        string sessionId = "watch-" + Guid.NewGuid().ToString("N");
         List<RunFinishedNotice> notices = [];
 
         Wpf.Run(() =>
         {
             using StateStore<MainState> store = MainStore.Create().Build();
-            HistoricalScheduler clock = new();
-            using WatchNotifier notifier = new(store, clock) { IsHidden = true, Settings = new WatchSettings { NotifyOnFinish = true } };
+            using WatchNotifier notifier = new(store)
+            {
+                IsHidden = true,
+                Settings = new WatchSettings { NotifyOnFinish = true, NotifyOnlyOnFailure = onlyFailures }
+            };
             notifier.Finished += notices.Add;
 
-            store.Dispatch(MainActions.IngestBatch, FinishedRun(sessionId));
-
-            clock.AdvanceBy(WatchNotifier.SettleTime);
+            store.Dispatch(MainActions.IngestBatch, envelopes);
         });
 
-        RunFinishedNotice notice = Assert.Single(notices);
-        Assert.Equal(RunHealth.Unproven, notice.Health);
+        return notices;
     }
 
-    private static ImmutableList<DebugEnvelope> FinishedRun(string sessionId) =>
+    private static ImmutableList<DebugEnvelope> FinishedRun(string sessionId, DebugLifecycleState runEnd, DebugRunJudgement judgement) =>
     [
         DebugEnvelopeCodec.Wrap(new PipeInitTimelineRunSignal
         {
@@ -99,9 +107,9 @@ public sealed class WatchNotifierTests
             }
         }, 1),
         Transition(sessionId, DebugEntityKind.Run, null, null, DebugLifecycleState.Running, 2),
-        Transition(sessionId, DebugEntityKind.Step, "Main", 0, DebugLifecycleState.Complete, 3),
-        Transition(sessionId, DebugEntityKind.Run, null, null, DebugLifecycleState.Complete, 4),
-        DebugEnvelopeCodec.Wrap(new PipeTimelineRunFinishedSignal { SessionId = sessionId }, 5),
+        Transition(sessionId, DebugEntityKind.Step, "Main", 0, runEnd == DebugLifecycleState.Complete ? DebugLifecycleState.Complete : DebugLifecycleState.Error, 3),
+        Transition(sessionId, DebugEntityKind.Run, null, null, runEnd, 4),
+        DebugEnvelopeCodec.Wrap(new PipeTimelineRunFinishedSignal { SessionId = sessionId, Judgement = judgement }, 5),
     ];
 
     private static DebugEnvelope Transition(string sessionId, DebugEntityKind kind, string? stage, int? stepId, DebugLifecycleState state, long seq)
@@ -113,20 +121,6 @@ public sealed class WatchNotifierTests
             StepId = stepId,
             State = state
         }, seq);
-
-    private static DebugEnvelope LateCheck(string sessionId, long seq) => DebugEnvelopeCodec.Wrap(new PipeAssertionSignal
-    {
-        SessionId = sessionId,
-        Entry = new DebugAssertionEntry
-        {
-            TargetKind = DebugAssertionTargetKind.Step,
-            Target = "check",
-            AssertionName = "HaveCompleted",
-            Arguments = [],
-            Succeeded = true,
-            Actual = new DebugValueDescription { Summary = "Complete", Shape = DebugValueShape.Scalar }
-        }
-    }, seq);
 
     private static DebugStepState Step(string name) => new()
     {

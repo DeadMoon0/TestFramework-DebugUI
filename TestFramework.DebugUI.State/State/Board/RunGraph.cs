@@ -45,6 +45,15 @@ public sealed record RunGraph
     /// </remarks>
     public bool IsFinished { get; init; }
 
+    /// <summary>
+    /// Gets what the test's assertions made of the run, once the finish signal has said so.
+    /// </summary>
+    /// <remarks>
+    /// Null until then, and kept apart from <see cref="Lifecycle"/>: the lifecycle is what happened, this is
+    /// whether the test wanted it. A run that failed on purpose ends in Error and is judged Held.
+    /// </remarks>
+    public DebugRunJudgement? Judgement { get; init; }
+
     /// <summary>Gets the stages in declared execution order.</summary>
     public ImmutableList<StageNode> Stages { get; init; } = ImmutableList<StageNode>.Empty;
 
@@ -513,6 +522,15 @@ public sealed record AssertionNode
     /// <summary>Gets the enclosing assertion scope, when the assertion ran inside one.</summary>
     public string Scope { get; init; } = string.Empty;
 
+    /// <summary>Gets when during the test the assertion was made: in a check after a step, or on the finished run.</summary>
+    public DebugAssertionPhase Phase { get; init; } = DebugAssertionPhase.AfterRun;
+
+    /// <summary>
+    /// Gets the label of the step whose check made the assertion, when <see cref="Phase"/> is
+    /// <see cref="DebugAssertionPhase.AfterStep"/>.
+    /// </summary>
+    public string? AfterStep { get; init; }
+
     /// <summary>
     /// Compares the arguments by content.
     /// </summary>
@@ -528,6 +546,8 @@ public sealed record AssertionNode
            && string.Equals(Target, other.Target, StringComparison.Ordinal)
            && TargetKind == other.TargetKind
            && string.Equals(Scope, other.Scope, StringComparison.Ordinal)
+           && Phase == other.Phase
+           && string.Equals(AfterStep, other.AfterStep, StringComparison.Ordinal)
            && Succeeded == other.Succeeded
            && Equals(Actual, other.Actual)
            && Arguments.SequenceEqual(other.Arguments);

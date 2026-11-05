@@ -2,6 +2,7 @@
 using System.Collections.Immutable;
 using System.Linq;
 using TestFramework.Core.Debugger;
+using TestFramework.DebugUI.State.Board;
 
 namespace TestFramework.DebugUI.State.Runs;
 
@@ -62,12 +63,12 @@ public sealed record RunProgress
     public bool HasAssertions => AssertionsPassed + AssertionsFailed > 0;
 
     /// <summary>
-    /// Gets a value indicating whether nothing has gone wrong so far.
+    /// Gets a value indicating whether nothing has gone wrong so far: no step failed and every assertion held.
     /// </summary>
     /// <remarks>
-    /// Both halves matter: a run whose steps all pass while an assertion fails is not a passing run.
-    /// Whether it also <em>proved</em> anything is a separate question, which <see cref="HasAssertions"/>
-    /// answers and the home card says out loud.
+    /// The run's own record, the twin of <see cref="RunTally.IsValid"/> - not its verdict. A run that failed on
+    /// purpose is not valid here and still passes; what the test made of it is the judgement on
+    /// <see cref="RunSummary.Judgement"/>.
     /// </remarks>
     public bool IsValid => Failed == 0 && AssertionsFailed == 0;
 

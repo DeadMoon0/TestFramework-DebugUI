@@ -115,7 +115,7 @@ public sealed record Annotation
     /// <remarks>
     /// A name, so the theme decides what it looks like and a mark drawn today still reads on a surface restyled
     /// tomorrow. It also keeps human ink out of the board's own colour language, where red, amber and green
-    /// already mean failed, unproven and passed.
+    /// already mean failed, not judged and passed.
     /// </remarks>
     public required string Ink { get; init; }
 

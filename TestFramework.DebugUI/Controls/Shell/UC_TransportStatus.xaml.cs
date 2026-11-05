@@ -179,6 +179,9 @@ public partial class UC_TransportStatus : UserControl
         if (run.IsWaitingAtBreakpoint)
             return "Held at a breakpoint";
 
+        if (run.Health == RunHealth.Judging)
+            return "Judging — the test's assertions are being made";
+
         if (run.IsLive)
         {
             return run.Progress is { } progress && progress.Steps > 0
@@ -186,7 +189,7 @@ public partial class UC_TransportStatus : UserControl
                 : "Running";
         }
 
-        return $"Finished — {run.Health.ToString().ToLowerInvariant()}";
+        return $"Finished — {Home.HealthLook.Label(run.Health).ToLowerInvariant()}";
     }
 
     /// <summary>Enough of a session id to tell two apart without filling the row with it.</summary>

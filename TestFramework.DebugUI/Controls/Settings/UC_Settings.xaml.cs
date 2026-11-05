@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reactive.Disposables;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -66,10 +67,14 @@ public partial class UC_Settings : UserControl
         // breaks, which has nothing to do with where the window goes when it is put away.
         tgBreakOnFailure.Toggled += value => BreakOnFailureChanged?.Invoke(value);
 
-        breakpoints.Changed += ShowBreakpointCount;
-        ShowBreakpointCount();
+        this.SubscribeWhileLoaded(subscriptions =>
+        {
+            breakpoints.Changed += ShowBreakpointCount;
+            subscriptions.Add(Disposable.Create(() => breakpoints.Changed -= ShowBreakpointCount));
 
-        Unloaded += (_, _) => breakpoints.Changed -= ShowBreakpointCount;
+            // Whatever changed while the page was away is shown on its return.
+            ShowBreakpointCount();
+        });
     }
 
     /// <summary>Raised when the user changes something.</summary>

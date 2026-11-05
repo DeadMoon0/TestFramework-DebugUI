@@ -41,8 +41,6 @@ namespace TestFramework.DebugUI.Controls.Board;
 /// </remarks>
 public partial class UC_Board : UserControl
 {
-    private readonly CompositeDisposable subscriptions = [];
-
     /// <summary>The store this board draws.</summary>
     private readonly StateStore<MainState> store;
 
@@ -104,36 +102,9 @@ public partial class UC_Board : UserControl
             (stage, stepId) => StepSelected?.Invoke(stage, stepId),
             () => SummaryRequested?.Invoke());
 
-        subscriptions.Add(store
-            .Bind(BoardSelectors.SelectActiveRun)
-            .Subscribe(Render));
-
-        subscriptions.Add(store
-            .Bind(BoardSelectors.SelectSelectedStep)
-            .Subscribe(_ => painter.Refresh()));
-
-        subscriptions.Add(store
-            .Bind(ComparisonSelectors.SelectTiming)
-            .Subscribe(compared =>
-            {
-                painter.Timing = compared;
-                painter.Refresh();
-            }));
-
-        subscriptions.Add(store
-            .Bind(BoardSelectors.SelectIsEmpty)
-            .Select(empty => empty ? Visibility.Visible : Visibility.Collapsed)
-            .BindToDependencyProperty(tbEmpty, VisibilityProperty));
-
         // The same transform object, not a copy of its values. Pan and zoom mutate stZoom and ttPan directly,
         // so sharing the group is what keeps the marks locked to the run without anything having to notice.
         cAnnotations.RenderTransform = cBoard.RenderTransform;
-
-        // Marks belong to a run, so they are loaded when the run changes rather than when the board redraws -
-        // which happens on every event a live run produces.
-        subscriptions.Add(store
-            .Bind(RunsSelectors.SelectSelectedSessionId)
-            .Subscribe(_ => annotations.Load()));
 
         // The surface is measured after the run arrives, so this is what actually fits the first
         // board; the attempt in Render is just the case where a size already exists.
@@ -143,14 +114,38 @@ public partial class UC_Board : UserControl
                 Fit();
         };
 
-        breakpoints.Changed += painter.Refresh;
-
-        Unloaded += (_, _) =>
+        this.SubscribeWhileLoaded(subscriptions =>
         {
-            breakpoints.Changed -= painter.Refresh;
+            subscriptions.Add(store
+                .Bind(BoardSelectors.SelectActiveRun)
+                .Subscribe(Render));
 
-            subscriptions.Dispose();
-        };
+            subscriptions.Add(store
+                .Bind(BoardSelectors.SelectSelectedStep)
+                .Subscribe(_ => painter.Refresh()));
+
+            subscriptions.Add(store
+                .Bind(ComparisonSelectors.SelectTiming)
+                .Subscribe(compared =>
+                {
+                    painter.Timing = compared;
+                    painter.Refresh();
+                }));
+
+            subscriptions.Add(store
+                .Bind(BoardSelectors.SelectIsEmpty)
+                .Select(empty => empty ? Visibility.Visible : Visibility.Collapsed)
+                .BindToDependencyProperty(tbEmpty, VisibilityProperty));
+
+            // Marks belong to a run, so they are loaded when the run changes rather than when the board redraws -
+            // which happens on every event a live run produces.
+            subscriptions.Add(store
+                .Bind(RunsSelectors.SelectSelectedSessionId)
+                .Subscribe(_ => annotations.Load()));
+
+            breakpoints.Changed += painter.Refresh;
+            subscriptions.Add(Disposable.Create(() => breakpoints.Changed -= painter.Refresh));
+        });
     }
 
     private void Render(RunGraph graph)

@@ -76,7 +76,13 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
     /// </remarks>
     private string shape = string.Empty;
 
-    /// <summary>The store whose runs this page lists, handed on to every card and row it builds.</summary>
+    /// <summary>Every run's row, kept across rebuilds and dropped with the run.</summary>
+    private readonly Dictionary<string, UC_RunRow> rows = new(StringComparer.Ordinal);
+
+    /// <summary>The run being looked at, which its row shows.</summary>
+    private string? selectedSession;
+
+    /// <summary>The store whose runs this page lists, handed on to every card it builds.</summary>
     private readonly ShellContext shell;
 
     /// <summary>What this page can ask the shell to do.</summary>
@@ -97,6 +103,11 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
         subscriptions.Add(runs
             .CombineLatest(scope, (all, narrowed) => (all, narrowed))
             .Subscribe(pair => Refresh(pair.all, pair.narrowed)));
+
+        // One subscription for the whole list, whatever its length; see UC_RunRow.
+        subscriptions.Add(shell.Store
+            .Bind(RunsSelectors.SelectSelectedSessionId)
+            .Subscribe(ShowSelected));
 
         subscriptions.Add(shell.Store
             .Bind(RunsSelectors.SelectAll)
@@ -172,6 +183,8 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
 
     private void Refresh(ImmutableList<RunSummary> all, RunScope narrowed)
     {
+        ShowProgress(all);
+
         string next = Shape(all, narrowed);
 
         if (string.Equals(next, shape, StringComparison.Ordinal))
@@ -277,7 +290,7 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
             spRuns.Children.Add(BatchHeader(batch));
 
             foreach (RunSummary run in batch.Runs)
-                spRuns.Children.Add(RowFor(run.SessionId));
+                spRuns.Children.Add(RowFor(run));
         }
     }
 
@@ -447,13 +460,56 @@ public partial class UC_Home : UserControl, IDisposable, IPanelActions
         return card;
     }
 
-    private UC_RunRow RowFor(string sessionId)
+    /// <summary>
+    /// The row for a run: the one already made if there is one, so a rebuild moves rows instead of making them.
+    /// </summary>
+    private UC_RunRow RowFor(RunSummary run)
     {
-        UC_RunRow row = new(sessionId, shell);
+        if (rows.TryGetValue(run.SessionId, out UC_RunRow? existing))
+            return existing;
 
+        UC_RunRow row = new(run, commands);
+
+        row.ShowSelected(string.Equals(run.SessionId, selectedSession, StringComparison.Ordinal));
         row.Opened += () => Closed?.Invoke();
 
+        rows[run.SessionId] = row;
+
         return row;
+    }
+
+    /// <summary>
+    /// Hands every row its run as it now stands, and lets go of the rows whose run is gone.
+    /// </summary>
+    /// <remarks>
+    /// Called on every change to the runs, where a rebuild happens only when the list's shape changes: a step
+    /// completing updates a row's counts without moving it.
+    /// </remarks>
+    private void ShowProgress(ImmutableList<RunSummary> all)
+    {
+        HashSet<string> present = new(StringComparer.Ordinal);
+
+        foreach (RunSummary run in all)
+        {
+            present.Add(run.SessionId);
+
+            if (rows.TryGetValue(run.SessionId, out UC_RunRow? row))
+                row.Show(run);
+        }
+
+        foreach (string gone in rows.Keys.Where(session => !present.Contains(session)).ToList())
+            rows.Remove(gone);
+    }
+
+    private void ShowSelected(string? sessionId)
+    {
+        if (selectedSession is not null && rows.TryGetValue(selectedSession, out UC_RunRow? previous))
+            previous.ShowSelected(false);
+
+        selectedSession = sessionId;
+
+        if (sessionId is not null && rows.TryGetValue(sessionId, out UC_RunRow? current))
+            current.ShowSelected(true);
     }
 
     /// <summary>

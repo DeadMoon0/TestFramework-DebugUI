@@ -124,6 +124,40 @@ public class ConventionTests
         Assert.Empty(offenders);
     }
 
+    [Fact]
+    public void NoControlLetsGoOfWhatItWatchesByHandOnUnloaded()
+    {
+        // Letting go in Unloaded is wrong both ways: a control that is built but never shown is never unloaded,
+        // so it never lets go, and one that is unloaded and shown again stops listening for good. What a control
+        // watches is tied to it being on screen through LoadedLifetime, which is the one place allowed to do this.
+        string root = RepositoryRoot();
+        string allowed = Path.Combine(root, "TestFramework.DebugUI", "Controls", "LoadedLifetime.cs");
+
+        string[] sources =
+        [
+            .. Directory.EnumerateFiles(Path.Combine(root, "TestFramework.DebugUI"), "*.cs", SearchOption.AllDirectories)
+                .Where(path => !IsBuildOutput(root, path))
+                .Where(path => !string.Equals(path, allowed, StringComparison.OrdinalIgnoreCase))
+        ];
+
+        Assert.NotEmpty(sources);
+
+        System.Text.RegularExpressions.Regex releaseOnUnloaded = new(
+            @"Unloaded\s*\+=\s*\([^)]*\)\s*=>\s*(\{[^}]*\}|[^;]*;)",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        string[] offenders =
+        [
+            .. sources
+                .Where(path => releaseOnUnloaded.Matches(File.ReadAllText(path))
+                    .Any(handler => handler.Value.Contains("Dispose(", StringComparison.Ordinal)
+                                    || handler.Value.Contains("-=", StringComparison.Ordinal)))
+                .Select(path => Path.GetRelativePath(root, path))
+        ];
+
+        Assert.Empty(offenders);
+    }
+
     /// <summary>Whether a source file is something the build wrote rather than something somebody did.</summary>
     private static bool IsBuildOutput(string root, string path)
         => Path.GetRelativePath(root, path)

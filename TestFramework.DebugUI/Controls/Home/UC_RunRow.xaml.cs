@@ -1,13 +1,9 @@
 ﻿using System;
 using System.Globalization;
-using System.Linq;
-using System.Reactive.Disposables;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using Axiom.State;
-using TestFramework.DebugUI.State;
 using TestFramework.DebugUI.State.Runs;
 
 using TestFramework.DebugUI.State.Transport;
@@ -22,42 +18,36 @@ namespace TestFramework.DebugUI.Controls.Home;
 /// The counterpart to <see cref="UC_HomeCard"/>: a card for the handful of runs worth looking at, a row
 /// for the rest. Both open a run and both read their verdict from the same table, but a row is a
 /// twenty-sixth of the height, which is what lets fifty of them be a list rather than a wall.
+/// <para>
+/// A row is told what to show by the list rather than watching the store itself. A list holds every run in the
+/// runs folder - thousands of rows - and the store posts each state change to each subscriber before it looks
+/// at what changed, so a row per subscriber turned every event of a live run into thousands of posts.
+/// </para>
 /// </remarks>
 public partial class UC_RunRow : UserControl
 {
-    /// <summary>The store whose run this row shows.</summary>
-    private readonly StateStore<MainState> store;
-
     /// <summary>What this row can ask the shell to do.</summary>
     private readonly IShellCommands commands;
 
-    private readonly CompositeDisposable subscriptions = [];
-
     private bool hovered;
 
-    /// <summary>Creates a row for one session.</summary>
-    /// <param name="sessionId">The session this row shows.</param>
-    /// <param name="shell">The store the session is read from, and what this row may ask the shell to do.</param>
-    public UC_RunRow(string sessionId, ShellContext shell)
+    /// <summary>What the row last drew, so an unchanged run costs nothing to show again.</summary>
+    private RunSummary? shown;
+
+    /// <summary>Creates a row for one run.</summary>
+    /// <param name="run">The run this row shows.</param>
+    /// <param name="commands">What this row may ask the shell to do.</param>
+    public UC_RunRow(RunSummary run, IShellCommands commands)
     {
-        SessionId = sessionId;
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(commands);
 
-        ArgumentNullException.ThrowIfNull(shell);
-
-        store = shell.Store;
-        commands = shell.Commands;
+        SessionId = run.SessionId;
+        this.commands = commands;
 
         InitializeComponent();
 
-        subscriptions.Add(store
-            .Bind(RunsSelectors.SelectBySession(SessionId))
-            .Subscribe(Show));
-
-        subscriptions.Add(store
-            .Bind(RunsSelectors.SelectIsSelected(SessionId))
-            .Subscribe(selected => { IsSelected = selected; Paint(); }));
-
-        Unloaded += (_, _) => subscriptions.Dispose();
+        Show(run);
     }
 
     /// <summary>Gets the session this row shows.</summary>
@@ -68,10 +58,25 @@ public partial class UC_RunRow : UserControl
 
     private bool IsSelected { get; set; }
 
-    private void Show(RunSummary? run)
+    /// <summary>Marks the row as the run being looked at, or not.</summary>
+    public void ShowSelected(bool selected)
     {
-        if (run is null)
+        if (selected == IsSelected)
             return;
+
+        IsSelected = selected;
+        Paint();
+    }
+
+    /// <summary>Draws the run as it now stands.</summary>
+    public void Show(RunSummary run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+
+        if (ReferenceEquals(run, shown) || Equals(run, shown))
+            return;
+
+        shown = run;
 
         tbName.Text = run.ShortName;
         tbWhere.Text = RunTree.ClassOf(run.Test) is var type && type == RunTree.NoIdentity ? "no identity" : Leaf(type);

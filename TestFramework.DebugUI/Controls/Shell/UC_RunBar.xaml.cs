@@ -35,8 +35,6 @@ namespace TestFramework.DebugUI.Controls.Shell;
 /// </remarks>
 public partial class UC_RunBar : UserControl
 {
-    private readonly CompositeDisposable subscriptions = [];
-
     /// <summary>The store whose selected run this bar is about.</summary>
     private readonly StateStore<MainState> store;
 
@@ -57,6 +55,26 @@ public partial class UC_RunBar : UserControl
 
         InitializeComponent();
 
+        this.SubscribeWhileLoaded(Bind);
+
+        // Looked for in the background: finding Visual Studio runs vswhere, and the title bar must not wait
+        // on a process launch to appear. The buttons stay hidden until the answer arrives, which for an
+        // editor that is not installed is where they stay.
+        _ = ShowEditorsAsync();
+
+        btLook.ToolTip = "Ask the run to show what it is looking at now";
+        btContinue.ToolTip = Shortcuts.Describe("Release the breakpoint", Shortcuts.Continue);
+        btStep.ToolTip = Shortcuts.Describe("Run on to the next step and stop there", Shortcuts.StepForward);
+        btStop.ToolTip = Shortcuts.Describe("Ask the run to stop", Shortcuts.Stop);
+        btRerun.ToolTip = Shortcuts.Describe("Run this test again", Shortcuts.Rerun);
+        btFirstFailure.ToolTip = Shortcuts.Describe("Jump to the first failure", Shortcuts.FirstFailure);
+        btSummary.ToolTip = Shortcuts.Describe("Can I trust this run", Shortcuts.Summary);
+        btFit.ToolTip = Shortcuts.Describe("Fit the whole run on screen", Shortcuts.Fit);
+        btShare.ToolTip = "Share this run as a file";
+    }
+
+    private void Bind(CompositeDisposable subscriptions)
+    {
         // Left in the casing the test author wrote: a test name is PascalCase and nothing else, so
         // upper-casing it removes the only thing separating its words.
         subscriptions.Add(store
@@ -113,23 +131,6 @@ public partial class UC_RunBar : UserControl
                 source = location;
                 ShowEditorTargets();
             }));
-
-        // Looked for in the background: finding Visual Studio runs vswhere, and the title bar must not wait
-        // on a process launch to appear. The buttons stay hidden until the answer arrives, which for an
-        // editor that is not installed is where they stay.
-        _ = ShowEditorsAsync();
-
-        btLook.ToolTip = "Ask the run to show what it is looking at now";
-        btContinue.ToolTip = Shortcuts.Describe("Release the breakpoint", Shortcuts.Continue);
-        btStep.ToolTip = Shortcuts.Describe("Run on to the next step and stop there", Shortcuts.StepForward);
-        btStop.ToolTip = Shortcuts.Describe("Ask the run to stop", Shortcuts.Stop);
-        btRerun.ToolTip = Shortcuts.Describe("Run this test again", Shortcuts.Rerun);
-        btFirstFailure.ToolTip = Shortcuts.Describe("Jump to the first failure", Shortcuts.FirstFailure);
-        btSummary.ToolTip = Shortcuts.Describe("Can I trust this run", Shortcuts.Summary);
-        btFit.ToolTip = Shortcuts.Describe("Fit the whole run on screen", Shortcuts.Fit);
-        btShare.ToolTip = "Share this run as a file";
-
-        Unloaded += (_, _) => subscriptions.Dispose();
     }
 
     /// <summary>Raised when the reader asks for the run's summary.</summary>

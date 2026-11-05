@@ -36,8 +36,6 @@ public partial class UC_TransportStatus : UserControl
         [TransportStatus.Faulted] = "Transport failed"
     };
 
-    private readonly CompositeDisposable subscriptions = [];
-
     /// <summary>The store whose transport this reports.</summary>
     private readonly StateStore<MainState> store;
 
@@ -53,28 +51,30 @@ public partial class UC_TransportStatus : UserControl
 
         InitializeComponent();
 
-        subscriptions.Add(store
-            .Bind(ShellSelectors.SelectTransport)
-            .Select(status => Labels[status])
-            .BindToDependencyProperty(tbStatus, TextBlock.TextProperty));
-
-        subscriptions.Add(store
-            .Bind(ShellSelectors.SelectTransport)
-            .Select(BrushFor)
-            .BindToDependencyProperty(bIndicator, Border.BackgroundProperty));
-
-        subscriptions.Add(store
-            .Bind(ShellSelectors.SelectRecording)
-            .Select(recording => recording.Summary)
-            .BindToDependencyProperty(tbRecording, TextBlock.TextProperty));
-
-        // Disposed rather than discarded. The reference app leaks every one of these; a window that
-        // is opened and closed repeatedly would keep every dead control subscribed to the store.
-        Unloaded += (_, _) =>
+        this.SubscribeWhileLoaded(subscriptions =>
         {
-            liveDetails?.Dispose();
-            subscriptions.Dispose();
-        };
+            subscriptions.Add(store
+                .Bind(ShellSelectors.SelectTransport)
+                .Select(status => Labels[status])
+                .BindToDependencyProperty(tbStatus, TextBlock.TextProperty));
+
+            subscriptions.Add(store
+                .Bind(ShellSelectors.SelectTransport)
+                .Select(BrushFor)
+                .BindToDependencyProperty(bIndicator, Border.BackgroundProperty));
+
+            subscriptions.Add(store
+                .Bind(ShellSelectors.SelectRecording)
+                .Select(recording => recording.Summary)
+                .BindToDependencyProperty(tbRecording, TextBlock.TextProperty));
+
+            // An open popup's details go with the badge; it subscribes again the next time it is opened.
+            subscriptions.Add(Disposable.Create(() =>
+            {
+                liveDetails?.Dispose();
+                liveDetails = null;
+            }));
+        });
     }
 
     private void btBadge_Click(object sender, RoutedEventArgs e) => popDetails.IsOpen = !popDetails.IsOpen;

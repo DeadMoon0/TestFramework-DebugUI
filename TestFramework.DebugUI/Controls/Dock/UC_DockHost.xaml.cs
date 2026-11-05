@@ -92,19 +92,20 @@ public partial class UC_DockHost : UserControl
         // panel wears the same header a docked one does.
         floats = new DockFloats(arrangement, this, drag, panel => panels[panel], panel => Header(panel, active: true, draggable: false), Strip);
 
-        arrangement.Changed += Show;
-
         // No handler for the window changing size. The extents are star weights, so the layout system rescales
         // every well on its own — and a size written from inside a size-changed handler is exactly the loop that
         // sent the first version of this to 2380 pixels inside a 1000-pixel window.
-        Loaded += (_, _) => Show();
+        this.SubscribeWhileLoaded(subscriptions =>
+        {
+            arrangement.Changed += Show;
+            subscriptions.Add(System.Reactive.Disposables.Disposable.Create(() => arrangement.Changed -= Show));
+
+            Show();
+        });
 
         // Card positions are only true once the layout has run, and they change with every resize as well as
         // every rearrangement — so they are refreshed from the one event that covers both.
         LayoutUpdated += (_, _) => Remember();
-
-
-        Unloaded += (_, _) => arrangement.Changed -= Show;
 
         // Built here rather than handed in later. The panels cannot be built without what they show, and
         // neither can this host: there is no moment at which it exists without its panels, so nothing has to

@@ -34,8 +34,6 @@ namespace TestFramework.DebugUI.Controls.Search;
 /// </remarks>
 public partial class UC_Search : UserControl
 {
-    private readonly CompositeDisposable subscriptions = [];
-
     /// <summary>The store whose run this searches.</summary>
     private readonly StateStore<MainState> store;
 
@@ -56,19 +54,20 @@ public partial class UC_Search : UserControl
 
         // Re-run when the run changes as well as when the query does: a live run gains steps and log lines
         // while the bar is open, and a result list that goes stale as the run proceeds is worse than none.
-        subscriptions.Add(store
-            .Bind(BoardSelectors.SelectActiveRun)
-            .Subscribe(_ => Run()));
+        this.SubscribeWhileLoaded(subscriptions =>
+        {
+            subscriptions.Add(store
+                .Bind(BoardSelectors.SelectActiveRun)
+                .Subscribe(_ => Run()));
 
-        subscriptions.Add(store
-            .Bind(ComparisonSelectors.SelectTiming)
-            .Subscribe(_ => Run()));
+            subscriptions.Add(store
+                .Bind(ComparisonSelectors.SelectTiming)
+                .Subscribe(_ => Run()));
 
-        subscriptions.Add(store
-            .Bind(ComparisonSelectors.SelectValues)
-            .Subscribe(_ => Run()));
-
-        Unloaded += (_, _) => subscriptions.Dispose();
+            subscriptions.Add(store
+                .Bind(ComparisonSelectors.SelectValues)
+                .Subscribe(_ => Run()));
+        });
     }
 
     /// <summary>Raised when the reader closes the bar.</summary>

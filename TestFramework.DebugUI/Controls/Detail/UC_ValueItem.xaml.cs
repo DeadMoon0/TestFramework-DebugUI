@@ -30,8 +30,6 @@ namespace TestFramework.DebugUI.Controls.Detail;
 /// </remarks>
 public partial class UC_ValueItem : UserControl
 {
-    private readonly CompositeDisposable subscriptions = [];
-
     /// <summary>The store the value is read from.</summary>
     private readonly StateStore<MainState> store;
 
@@ -57,21 +55,22 @@ public partial class UC_ValueItem : UserControl
 
         bdEdge.Background = (Brush)FindResource(isArtifact ? ThemeKeys.FlowArtifact : ThemeKeys.FlowVariable);
 
-        subscriptions.Add(isArtifact
-            ? store
-                .Bind(BoardSelectors.SelectArtifact(Key))
-                .Subscribe(ShowArtifact)
-            : store
-                .Bind(BoardSelectors.SelectVariable(Key))
-                .Subscribe(ShowVariable));
+        this.SubscribeWhileLoaded(subscriptions =>
+        {
+            subscriptions.Add(isArtifact
+                ? store
+                    .Bind(BoardSelectors.SelectArtifact(Key))
+                    .Subscribe(ShowArtifact)
+                : store
+                    .Bind(BoardSelectors.SelectVariable(Key))
+                    .Subscribe(ShowVariable));
 
-        // Bound separately from the value itself: the comparison arrives after the board does,
-        // because it has to read an earlier run off disk.
-        subscriptions.Add(store
-            .Bind(isArtifact ? ComparisonSelectors.SelectArtifactChangeKind(Key) : ComparisonSelectors.SelectVariableChangeKind(Key))
-            .Subscribe(ShowChange));
-
-        Unloaded += (_, _) => subscriptions.Dispose();
+            // Bound separately from the value itself: the comparison arrives after the board does,
+            // because it has to read an earlier run off disk.
+            subscriptions.Add(store
+                .Bind(isArtifact ? ComparisonSelectors.SelectArtifactChangeKind(Key) : ComparisonSelectors.SelectVariableChangeKind(Key))
+                .Subscribe(ShowChange));
+        });
     }
 
     /// <summary>Gets the value this row shows.</summary>

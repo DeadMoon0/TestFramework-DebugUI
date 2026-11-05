@@ -32,8 +32,6 @@ public partial class UC_HomeCard : UserControl
     /// <summary>What this card can ask the shell to do.</summary>
     private readonly IShellCommands commands;
 
-    private readonly CompositeDisposable subscriptions = [];
-
     private bool hovered;
 
     /// <summary>Creates a card for one session.</summary>
@@ -50,15 +48,16 @@ public partial class UC_HomeCard : UserControl
 
         InitializeComponent();
 
-        subscriptions.Add(store
-            .Bind(RunsSelectors.SelectBySession(SessionId))
-            .Subscribe(Show));
+        this.SubscribeWhileLoaded(subscriptions =>
+        {
+            subscriptions.Add(store
+                .Bind(RunsSelectors.SelectBySession(SessionId))
+                .Subscribe(Show));
 
-        subscriptions.Add(store
-            .Bind(RunsSelectors.SelectIsSelected(SessionId))
-            .Subscribe(selected => { IsSelected = selected; Paint(); }));
-
-        Unloaded += (_, _) => subscriptions.Dispose();
+            subscriptions.Add(store
+                .Bind(RunsSelectors.SelectIsSelected(SessionId))
+                .Subscribe(selected => { IsSelected = selected; Paint(); }));
+        });
     }
 
     /// <summary>Gets the session this card shows.</summary>

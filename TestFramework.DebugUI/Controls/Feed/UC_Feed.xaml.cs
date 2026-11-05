@@ -30,8 +30,6 @@ namespace TestFramework.DebugUI.Controls.Feed;
 /// </remarks>
 public partial class UC_Feed : UserControl
 {
-    private readonly CompositeDisposable subscriptions = [];
-
     /// <summary>The store whose feed this lists.</summary>
     private readonly StateStore<MainState> store;
 
@@ -44,18 +42,23 @@ public partial class UC_Feed : UserControl
 
         InitializeComponent();
 
-        subscriptions.Add(store
-            .Bind(FeedSelectors.SelectEntries)
-            .Select(entries => (IEnumerable<FeedEntry>)[.. entries.Reverse()])
-            .BindToCollection(spEntries.Children, entry => entry, entry => new UC_FeedItem(entry, Pick)));
+        this.SubscribeWhileLoaded(subscriptions =>
+        {
+            // Emptied first: the binding reconciles against the items it made itself, so a fresh one would
+            // otherwise add every entry again beside the ones the last time on screen left behind.
+            spEntries.Children.Clear();
 
-        // An empty panel with a heading and nothing under it reads as a panel that failed to load.
-        subscriptions.Add(store
-            .Bind(FeedSelectors.SelectEntries)
-            .Select(entries => entries.Count)
-            .Subscribe(ShowCount));
+            subscriptions.Add(store
+                .Bind(FeedSelectors.SelectEntries)
+                .Select(entries => (IEnumerable<FeedEntry>)[.. entries.Reverse()])
+                .BindToCollection(spEntries.Children, entry => entry, entry => new UC_FeedItem(entry, Pick)));
 
-        Unloaded += (_, _) => subscriptions.Dispose();
+            // An empty panel with a heading and nothing under it reads as a panel that failed to load.
+            subscriptions.Add(store
+                .Bind(FeedSelectors.SelectEntries)
+                .Select(entries => entries.Count)
+                .Subscribe(ShowCount));
+        });
     }
 
     /// <summary>Raised when the reader closes the panel, so the bell can go back to unpressed.</summary>

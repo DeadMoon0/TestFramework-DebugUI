@@ -13,9 +13,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="TestFramework.Core" Version="0.8.0" />
+    <PackageReference Include="TestFramework.Core" Version="0.10.0" />
     <PackageReference Include="TestFramework.Simple" Version="0.5.0" />
-    <PackageReference Include="TestFramework.LocalIO" Version="0.5.0" />
+    <PackageReference Include="TestFramework.LocalIO" Version="0.7.0" />
   </ItemGroup>
 
   <ItemGroup>
